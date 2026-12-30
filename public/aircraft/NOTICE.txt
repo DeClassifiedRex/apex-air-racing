@@ -1,0 +1,6 @@
+MiG-29 9-12 Fulcrum-A airframe by Gary R. Neely (Buckaroo), based on
+the original work of Detlef Faber, from FlightGear.
+https://github.com/FGMEMBERS/MiG-29/tree/646e9f9d6b958773e69cbde74602642c91fcfcaf
+The unmodified Models/mesh_airframe.ac source is supplied here as fulcrum.ac
+under GNU GPL version 2 (see GPL-2.0.txt). APEX renders the airborne parts
+with its own materials and exhaust effects.

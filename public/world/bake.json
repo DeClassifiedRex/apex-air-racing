@@ -1,0 +1,112 @@
+[
+  {
+    "id": "alpine",
+    "seed": 42,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 2538,
+    "min": -110,
+    "max": 2383
+  },
+  {
+    "id": "canyon",
+    "seed": 129,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 2516,
+    "min": -110,
+    "max": 890
+  },
+  {
+    "id": "pacific",
+    "seed": 251,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 1283,
+    "min": -146,
+    "max": 511
+  },
+  {
+    "id": "arctic",
+    "seed": 337,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 2441,
+    "min": -110,
+    "max": 2431
+  },
+  {
+    "id": "metro",
+    "seed": 554,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 1020,
+    "min": -110,
+    "max": 14
+  },
+  {
+    "id": "volcano",
+    "seed": 413,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 3628,
+    "min": -110,
+    "max": 1901
+  },
+  {
+    "id": "fjord",
+    "seed": 661,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 3439,
+    "min": -466,
+    "max": 938
+  },
+  {
+    "id": "dunes",
+    "seed": 773,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 3061,
+    "min": -110,
+    "max": 483
+  },
+  {
+    "id": "monsoon",
+    "seed": 882,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 2687,
+    "min": -110,
+    "max": 1029
+  },
+  {
+    "id": "midnight",
+    "seed": 999,
+    "resolution": 481,
+    "metresPerCell": 31.25,
+    "droplets": 1000000,
+    "bytes": 3067220,
+    "durationMs": 2556,
+    "min": -110,
+    "max": 3220
+  }
+]

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.bin binary
+*.webp binary
+# Upstream FlightGear mesh, kept byte for byte.
+*.ac -text

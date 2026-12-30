@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in the game is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. Screenshots or a clip help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Quick Flight on Alpine Run with the F-16
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Practice, Online room, Menus, Other]
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Browser, OS and graphics card
+    validations:
+      required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Circuit, aircraft, time of day and graphics quality
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console output
+      description: Remove any room tokens before pasting.
+      render: text
