@@ -6,3 +6,5 @@ dist/
 !.env.example
 test-results/
 *.log
+.impeccable/
+__pycache__/

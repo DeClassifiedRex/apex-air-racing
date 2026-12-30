@@ -25,6 +25,7 @@ Only a production deployment needs Redis; see [DEPLOYMENT.md](DEPLOYMENT.md).
 | `npm run build` | Types and the production bundle |
 | `npm run validate:world` | Circuit shape, gate and terrain clearance |
 | `npm run validate:flight` | Assisted laps of every circuit |
+| `npm run playtest` | The running game: screenshots, console errors and frame times |
 
 CI runs the first three on every pull request.
 

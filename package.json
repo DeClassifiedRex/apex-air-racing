@@ -12,7 +12,8 @@
     "validate:world": "tsx scripts/validate.ts",
     "validate:flight": "tsx scripts/flight-check.ts",
     "review": "node scripts/review.mjs",
-    "deploy": "npx vercel --prod"
+    "deploy": "npx vercel --prod",
+    "playtest": "node scripts/playtest.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"
@@ -21,6 +22,7 @@
     "@types/node": "^22.10.0",
     "@types/three": "^0.180.0",
     "@vercel/node": "^5.0.0",
+    "playwright-core": "^1.66.1",
     "tsx": "^4.20.0",
     "typescript": "^5.7.2",
     "vite": "^6.3.0"
