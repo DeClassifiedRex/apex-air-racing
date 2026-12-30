@@ -15,11 +15,11 @@
     "deploy": "npx vercel --prod"
   },
   "dependencies": {
-    "three": "^0.180.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "@types/three": "^0.180.0",
+    "@types/three": "^0.188.0",
     "@vercel/node": "^5.0.0",
     "tsx": "^4.20.0",
     "typescript": "^5.7.2",
