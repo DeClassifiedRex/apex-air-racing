@@ -78,7 +78,7 @@ export function loadTerrain(course:Course) {
   return pending;
 }
 
-// A full-resolution GPU height field is shared by the water and atmosphere.
+// The atmosphere samples the coarse survey. Water uses the visible relief.
 export function heightTexture(data:TerrainData) {
   const texture=new THREE.DataTexture(data.heights,GRID+1,GRID+1,THREE.RedFormat,THREE.FloatType);
   texture.magFilter=texture.minFilter=THREE.LinearFilter;
@@ -106,7 +106,9 @@ export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataText
       const other=THREE.MathUtils.clamp(b+step,0,shadowSize-1);
       const p=Math.floor(other);
       const horizon=THREE.MathUtils.lerp(last[p],last[Math.min(p+1,shadowSize-1)],other-p)-fall;
-      const height=heights[2*(majorX?b*stride+a:a*stride+b)];
+      // Light enters water at sea level. A depression in the seabed
+      // must not cast a terrain shadow over the water above it.
+      const height=Math.max(0,heights[2*(majorX?b*stride+a:a*stride+b)]);
       pixels[i*4+3]=Math.round(255*THREE.MathUtils.smoothstep(height-horizon,-softness,softness));
       next[b]=Math.max(horizon,height);
     }

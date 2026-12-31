@@ -88,6 +88,7 @@ export class FlightWorld {
   private ground!:ReturnType<typeof landscapeMesh>;
   private shadowKey='';
   private cloudSteps=12;
+  private quality='medium';
   private visualTime=0;
   private vapor=makeVapor(this.scene);
   updateVisuals(dt:number,input:FlightInput) {
@@ -142,6 +143,7 @@ export class FlightWorld {
     addEventListener('resize',()=>this.resize());
   }
   setQuality(quality:string) {
+    this.quality=quality;
     this.renderer.setPixelRatio(quality==='high'?Math.min(devicePixelRatio,1.75):quality==='medium'?1:0.7);
     this.cloudSteps=quality==='high'?18:quality==='medium'?12:7;
     this.sky.material.uniforms.cloudSteps.value=this.cloudSteps;
@@ -166,7 +168,8 @@ export class FlightWorld {
     this.group.add(structures);
     this.ground.root.userData.structures=structures;
     this.air.setCourse(terrain,this.sky.material.uniforms);
-    this.ocean=new Ocean(course,terrain,this.sky.material.uniforms);
+    const bed=course.biome==='island'||course.biome==='coastal'?4:course.biome==='arctic'?0:2;
+    this.ocean=new Ocean(course,terrain,this.sky.material.uniforms,this.ground.material,surfaces.layers[bed].color);
     this.water=this.ocean.mesh;
     this.group.add(this.water);
     this.gates=this.terrain.gates.map((p,i)=>{
@@ -323,9 +326,9 @@ export class FlightWorld {
     this.water.material.uniforms.time.value=this.time;this.sky.material.uniforms.time.value=this.time;
     this.ground.material.userData.cloudTime.value=this.time;
     const wetness=this.ground.material.userData.wetness.value;
-    this.jet.userData.wetness.value=wetness;
-    for(const bot of this.bots)bot.mesh.userData.wetness.value=wetness;
-    for(const mesh of this.remotes.values())mesh.userData.wetness.value=wetness;
+    this.ocean.lightAircraft(this.jet,wetness);
+    for(const bot of this.bots)this.ocean.lightAircraft(bot.mesh,wetness);
+    for(const mesh of this.remotes.values())this.ocean.lightAircraft(mesh,wetness);
     if(!this.paused)this.motion.uniforms.rainTime.value=this.time;
     this.motion.uniforms.rainDirection.value.x=.12+.18*Math.sin(this.time*.8)+this.camera.matrixWorld.elements[1]*.6;
     let snapshot:RaceSnapshot|null=null;
@@ -430,7 +433,7 @@ export class FlightWorld {
     if(this.mode==='race'&&!this.paused)this.ocean.disturb(this.jet.position,this.aircraft.speed,this.time,dt);
     if(this.mode==='race'&&!this.paused)this.air.disturb(this.jet.position,dt);
     this.sky.material.uniforms.mirrorView.value=1;
-    this.ocean.draw(this.renderer,this.scene,this.camera,this.sky);
+    this.ocean.draw(this.renderer,this.scene,this.camera,this.sky,this.quality);
     this.sky.material.uniforms.mirrorView.value=0;
     this.motion.update(this.jet.position,this.mode==='race'&&!this.paused&&this.motionBlur);
     this.composer.render(dt);

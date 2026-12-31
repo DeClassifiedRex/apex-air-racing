@@ -249,9 +249,13 @@ export function paintedSkin(spec: JetSpec) {
   });
   const wetness={value:0};
   skin.userData.wetness=wetness;
+  skin.userData.waterBounce={value:new T.Color(0)};
+  skin.userData.waterLight={value:null};
   skin.onBeforeCompile = shader => {
     shader.uniforms.paintFinish={value:finish};
     shader.uniforms.wetness=wetness;
+    shader.uniforms.waterBounce=skin.userData.waterBounce;
+    shader.uniforms.waterLight=skin.userData.waterLight;
     shader.uniforms.airframeInfo = {value: new T.Vector4(layout.cockpit,layout.body,layout.intake,layout.tail)};
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `
       #include <common>
@@ -270,6 +274,8 @@ export function paintedSkin(spec: JetSpec) {
       uniform vec4 airframeInfo;
       uniform sampler2D paintFinish;
       uniform float wetness;
+      uniform vec3 waterBounce;
+      uniform sampler2D waterLight;
     `).replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 p = panelPosition;
@@ -326,6 +332,14 @@ export function paintedSkin(spec: JetSpec) {
       vec2 gradient = vec2(dFdx(height),dFdy(height));
       gradient-=vec2(dot(dFdx(p),abrasion),dot(dFdy(p),abrasion))*.37;
       normal = perturbNormalArb(-vViewPosition,normal,gradient,faceDirection);
+    `).replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      if(length(waterBounce)>.001){
+        vec3 worldPos=cameraPosition-transpose(mat3(viewMatrix))*vViewPosition;
+        float facing=max(0.,-dot(normal,viewMatrix[1].xyz));
+        float flicker=texture2D(waterLight,worldPos.xz/74.).r;
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*waterBounce*facing*(.5+.5*flicker);
+      }
     `);
   };
   return skin;

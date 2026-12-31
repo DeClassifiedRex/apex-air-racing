@@ -40,6 +40,7 @@ const projection=`
   uniform sampler2D wetColor,wetDetail,capColor,capDetail,regionDetail;
   uniform highp sampler2D survey;
   uniform sampler2D contactMap;
+  uniform vec3 waterSun;
   uniform vec2 contactCenter;
   uniform float cloudTime,coverage,snowLine,biome,treeLine,wetness;
   uniform vec3 stoneTint,groundTint;
@@ -234,6 +235,7 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       contactMap:material.userData.contactMap,contactCenter:material.userData.contactCenter,
+      waterSun:material.userData.waterSun,
       cloudTime,coverage,wetness:material.userData.wetness,biome:{value:index},
       stoneTint:material.userData.stoneTint,
       groundTint:{value:course.biome==='desert'?new T.Vector3(1.43,1.02,.68):course.biome==='arctic'?new T.Vector3(1.,1.,1.1):new T.Vector3(.62,1.19,.74)},
@@ -270,6 +272,9 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
         reflectedLight.directSpecular*=sunlight;
         reflectedLight.indirectDiffuse*=ao;
         reflectedLight.indirectSpecular*=ao;
+        float wash=(1.-smoothstep(.5,8.,land.y))*smoothstep(.15,.95,1.-axis.y);
+        float lightPattern=texture2D(regionDetail,land.xz/21.+cloudTime*vec2(.012,.007)).a;
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*waterSun*wash*sunlight*lightPattern*vec3(.022,.062,.078);
       `).replace('#include <fog_fragment>',`
         float density=exp(-max(0.,land.y+cameraPosition.y)*.00022);
         vec3 extinction=vec3(.85,1.03,1.26)*fogDensity*distanceToEye*(.52+.65*density);
