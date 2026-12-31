@@ -25,7 +25,8 @@ let quality=saved('quality','medium'),motionBlur=saved('motionBlur',true),clouds
 let world:FlightWorld;const network=new RoomClient();
 const thumb=(id:string)=>'/world/preview-'+id+'.webp';
 const routes=new Map(COURSES.map(c=>[c.id,routeInfo(c)]));
-let toastTimer=0,modalOpen=false,online=false,busy=false,lastUi=0,lastNetwork=0,networkPending=false,resultsShown=false,respawnPending=false;
+let toastTimer=0,modalOpen=false,online=false,busy=false,lastUi=0,lastNetwork=0,networkPending=false,resultsShown=false;
+let respawnPending:{position:number[],quaternion:number[],progress:number}|null=null;
 let currentSnapshot:RaceSnapshot|null=null;
 let lastLobbySignature='';
 const lobbySignature=()=>network.room?JSON.stringify({host:network.room.host,settings:network.room.settings,status:network.room.status,players:network.room.players.map(p=>({id:p.id,name:p.name,jet:p.jet,ready:p.ready}))}):'';
@@ -191,7 +192,7 @@ function optionsModal(){
     try{busy=true;if(screen==='room')await network.request('settings',{settings:updated,jet});selectAircraft(jet);settings=updated;save('settings',settings);if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();render();toast('Race settings saved.');}catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;}
   };
 }
-function controlsModal(){modal('KNOW YOUR AIRCRAFT.',`<p>Fly through the illuminated gates in order. Bank into a turn, manage your energy, and save boost for the right moment.</p><div class="controls-grid">${[['W / S','Pitch down / pull up'],['A / D','Roll left / right'],['Q / E','Yaw left / right'],['↑ / ↓','Increase / decrease throttle'],['SHIFT','Afterburner / stamina boost'],['SPACE','Airbrake'],['R','Restart the approach to your next gate'],['C','Chase / cockpit camera'],['M','Toggle mouse steering'],['ESC','Pause / race menu']].map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div><div class="info-note">${icon('plane')} With flight assist enabled, banking automatically coordinates a turn. Keep your nose above the terrain. Your boost recharges when released.</div><button class="button primary full" data-action="close-modal">READY TO FLY ${icon('arrow')}</button>`,true);}
+function controlsModal(){modal('KNOW YOUR AIRCRAFT.',`<p>Fly through the illuminated gates in order. Bank into a turn, manage your energy, and save boost for the right moment.</p><div class="controls-grid">${[['W / S','Pitch down / pull up'],['A / D','Roll left / right'],['Q / E','Yaw left / right'],['↑ / ↓','Increase / decrease throttle'],['SHIFT','Afterburner / stamina boost'],['SPACE','Airbrake'],['R','Return to the line. Steer to take over.'],['C','Chase / cockpit camera'],['M','Toggle mouse steering'],['ESC','Pause / race menu']].map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div><div class="info-note">${icon('plane')} With flight assist enabled, banking automatically coordinates a turn. Keep your nose above the terrain. Your boost recharges when released.</div><button class="button primary full" data-action="close-modal">READY TO FLY ${icon('arrow')}</button>`,true);}
 
 function preferencesModal(){modal('TUNE YOUR FLIGHT.',`<form id="preferences-form"><label>GRAPHICS QUALITY<select name="quality"><option value="high" ${quality==='high'?'selected':''}>HIGH / FULL RESOLUTION</option><option value="medium" ${quality==='medium'?'selected':''}>MEDIUM / BALANCED</option><option value="low" ${quality==='low'?'selected':''}>LOW / PERFORMANCE</option></select></label><label class="toggle-row"><input name="fov" type="checkbox" ${dynamicFov?'checked':''}/><span>DYNAMIC FIELD OF VIEW<small>Widen the view with speed and boost</small></span></label><label class="toggle-row"><input name="blur" type="checkbox" ${motionBlur?'checked':''}/><span>SPEED MOTION BLUR<small>Radial blur while flying and boosting</small></span></label><label class="toggle-row"><input name="clouds" type="checkbox" ${clouds?'checked':''}/><span>VOLUMETRIC CLOUDS<small>Raymarched cloud layers with sunlight scattering</small></span></label><label class="toggle-row"><input name="sound" type="checkbox" ${soundEnabled?'checked':''}/><span>ENGINE AUDIO<small>Procedural engine sound, no music</small></span></label><button class="button primary full" type="submit">APPLY PREFERENCES ${icon('check')}</button></form>`);
 
@@ -202,7 +203,7 @@ function renderHud(){
 
 }
 async function startRace(isOnline=false){
-  closeModal();online=isOnline;resultsShown=false;respawnPending=false;keys.clear();screen='race';
+  closeModal();online=isOnline;resultsShown=false;respawnPending=null;keys.clear();screen='race';
   if(isOnline)settings={...network.room!.settings,time:timeOfDay(network.room!.settings.time)};
   const start=isOnline?network.room!.startsAt-network.clockOffset:Date.now()+4500;
   const jet=isOnline?network.room!.players.find(p=>p.id===network.playerId)?.jet??selectedJet:selectedJet;
@@ -236,7 +237,7 @@ function updateHud(s:RaceSnapshot){
   document.querySelector('.speed-assembly')?.classList.toggle('boosting',s.boosting);
   html('boost-state',s.boosting?'BOOST ENGAGED':s.stamina<22?'RECHARGING':'<kbd>SHIFT</kbd> TO BOOST');
   text('race-countdown',s.countdown>0?String(s.countdown):s.elapsed<1?'FLY.':'');
-  text('flight-warning',s.stalled?'STALL WARNING — LOWER YOUR NOSE':s.wrongWay?'MISSED YOUR LINE? PRESS R TO RESET':world.aircraft.position.y-Math.max(0,world.terrain.sample(world.aircraft.position.x,world.aircraft.position.z))<70?'TERRAIN — PULL UP':'');
+  text('flight-warning',world.recovering?'REJOINING THE LINE — STEER TO TAKE OVER':s.stalled?'STALL WARNING — LOWER YOUR NOSE':s.wrongWay?'MISSED YOUR LINE? PRESS R TO RESET':world.aircraft.position.y-Math.max(0,world.terrain.sample(world.aircraft.position.x,world.aircraft.position.z))<70?'TERRAIN — PULL UP':'');
   html('leaderboard',s.pilots.slice(0,8).map((p,i)=>`<div class="${p.self?'self':''}"><b>${String(i+1).padStart(2,'0')}</b><span>${escape(p.name)}</span>${p.self?'<i>YOU</i>':''}</div>`).join(''));
   const pos=world.nextGateScreen(),pointer=document.getElementById('gate-pointer')!;
   pointer.style.left=`${Math.max(70,Math.min(innerWidth-70,pos.x))}px`;pointer.style.top=`${Math.max(130,Math.min(innerHeight-190,pos.y))}px`;pointer.classList.toggle('behind',pos.behind);text('gate-distance',`${(s.gateDistance/1000).toFixed(2)} KM`);
@@ -249,20 +250,37 @@ function getInput():FlightInput {
   const has=(...k:string[])=>k.some(v=>keys.has(v))?1:0;
   return {pitch:has('KeyS')-has('KeyW')+(mouseFlight?-mouseY:0),roll:has('KeyD')-has('KeyA')+(mouseFlight?mouseX:0),yaw:has('KeyE')-has('KeyQ'),throttle:has('ArrowUp')-has('ArrowDown'),boost:!!has('ShiftLeft','ShiftRight'),brake:!!has('Space')};
 }
+// Keep the exact restart pose across delayed room polls. A moving jet
+// can be outside the server's recovery radius by the time a poll returns.
+function queueRecovery(){
+  respawnPending={
+    position:world.aircraft.position.toArray(),
+    quaternion:world.aircraft.quaternion.toArray(),
+    progress:world.progress
+  };
+}
 async function networkTick(){
   if(networkPending||!network.room)return;networkPending=true;
   try{
     const sentRespawn=respawnPending;
-    const room=await network.tick(screen==='race'?'sync':'poll',screen==='race'?{position:world.aircraft.position.toArray(),quaternion:world.aircraft.quaternion.toArray(),speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:sentRespawn}:{});
+    const room=await network.tick(screen==='race'?'sync':'poll',screen==='race'?{
+      position:sentRespawn?.position??world.aircraft.position.toArray(),
+      quaternion:sentRespawn?.quaternion??world.aircraft.quaternion.toArray(),
+      speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:!!sentRespawn
+    }:{});
     if(!room)return;
-    if(sentRespawn)respawnPending=false;
+    if(sentRespawn===respawnPending)respawnPending=null;
     if(screen==='room'){if(room.status==='racing'){closeModal();await startRace(true);}else if(!modalOpen&&lobbySignature()!==lastLobbySignature){settings={...room.settings,time:timeOfDay(room.settings.time)};if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);render();}}
     else if(screen==='race'){
       world.setRemotes(room.players,network.playerId);
       if(room.status==='lobby'){closeModal();world.returnToMenu();screen='room';resultsShown=false;render();}
       else {
         const me=room.players.find(p=>p.id===network.playerId);
-        if(me&&me.progress>world.progress){world.progress=me.progress;}
+        if(me&&sentRespawn&&me.progress!==sentRespawn.progress&&!me.finishedAt&&!respawnPending){
+          world.progress=me.progress;
+          world.spawn(false);
+          queueRecovery();
+        }else if(me&&me.progress>world.progress){world.progress=me.progress;}
         if(me?.finishedAt&&!resultsShown){world.finishedAt=me.finishedAt-network.clockOffset;showResults();}
       }
     }
@@ -317,7 +335,7 @@ addEventListener('keydown',e=>{
   if(screen!=='race')return;
 
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.code))e.preventDefault();
-  keys.add(e.code);
+  if(!e.repeat)keys.add(e.code);
   if(!e.repeat){if(e.code==='KeyR')world.spawn();if(e.code==='KeyC')world.cameraMode=1-world.cameraMode;if(e.code==='KeyM'){mouseFlight=!mouseFlight;toast(`Mouse steering ${mouseFlight?'enabled':'disabled'}.`);}}
 });
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -342,10 +360,15 @@ setTimeout(async()=>{
     world.setQuality(quality);
     world.setLighting(settings);
     world.onGate=()=>{const el=document.getElementById('lap-notice');if(el){el.textContent=world.progress%20===0?'LAP COMPLETE':'CHECKPOINT';el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}};
-    world.onCrash=()=>toast('Terrain contact. Back on the approach to your next gate.');world.onRespawn=()=>{
-      if(online){const me=network.room?.players.find(p=>p.id===network.playerId);if(me&&me.progress<world.progress){const reserve=world.aircraft.stamina;world.progress=me.progress;world.spawn(false);world.aircraft.stamina=reserve;}}
-
-      respawnPending=true;
+    world.onRespawn=()=>{
+      keys.clear();mouseX=mouseY=0;
+      if(!online)return;
+      const me=network.room?.players.find(p=>p.id===network.playerId);
+      if(me&&me.progress!==world.progress){
+        world.progress=me.progress;
+        world.spawn(false);
+      }
+      queueRecovery();
     };
     render();requestAnimationFrame(frame);
     if(new URLSearchParams(location.search).has('room'))connectionModal(true);

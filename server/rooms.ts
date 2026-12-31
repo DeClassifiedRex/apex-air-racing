@@ -130,8 +130,8 @@ export async function handleRoomRequest(body:unknown,local=false,injectedStore?:
           const rotation=b.quaternion as number[],length=Math.hypot(...rotation);if(Math.abs(length-1)>0.1)fail('Invalid orientation');
           const position=new THREE.Vector3().fromArray(b.position as number[]),previous=new THREE.Vector3().fromArray(p.position);
           const route=getRoute(r.settings.map);
-          const respawnPoint=recoveryPoint(route,p.progress).position;
-          const legalRespawn=b.respawn===true&&now-p.lastRespawn>2500&&position.distanceTo(respawnPoint)<160;
+          const legalRespawn=b.respawn===true&&!p.finishedAt&&now-p.lastRespawn>2500&&
+            position.distanceTo(recoveryPoint(route,p.progress).position)<160;
           const maxDistance=390*Math.min(2,(now-previousSeen)/1000)+90;
           if(now>=r.startsAt&&(b.respawn===true?legalRespawn:position.distanceTo(previous)<=maxDistance)) {
             if(legalRespawn)p.lastRespawn=now;

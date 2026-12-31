@@ -99,26 +99,19 @@ export function routeInfo(course: Course) {
 }
 
 export function spawnPoint(route: Circuit, progress: number, slot=0) {
-  const t = (Math.max(0,progress-1)%20)/20;
-  const direction = route.getTangentAt(t);
-  const position = route.getPointAt(t).addScaledVector(direction,progress ? 35 : -190-slot*30);
-  if(!progress && slot) {
+  if(progress>0)return recoveryPoint(route,progress);
+  const direction = route.getTangentAt(0);
+  const position = route.getPointAt(0).addScaledVector(direction,-190-slot*30);
+  if(slot) {
     const lateral = new T.Vector3(-direction.z,0,direction.x).normalize();
     position.addScaledVector(lateral,slot%2 ? 35 : -35);
   }
   return {position,direction};
 }
 
-// A recovery is separate from the starting grid. Re-fly the approach to
-// the last accepted gate without counting that gate twice. Use a wrapped
-// arc-length offset so the same rule works across the finish line.
+// Use the same approach for every gate, including the start/finish line.
+const recoveryIntervals=2.5;
 export function recoveryPoint(route: Circuit, progress: number) {
-  const length=route.getLength();
-  const gate=progress%20;
-  const runUp=progress===0?760:length/20+220;
-  const t=(gate/20-runUp/length+1)%1;
-  const position=route.getPointAt(t);
-  const lookAhead=route.getPointAt((t+160/length)%1);
-  const direction=lookAhead.sub(position).normalize();
-  return {position,direction};
+  const t=((progress%20+20-recoveryIntervals)%20)/20;
+  return {position:route.getPointAt(t),direction:route.getTangentAt(t),distance:t*route.getLength()};
 }

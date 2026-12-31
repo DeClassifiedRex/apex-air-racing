@@ -7,6 +7,8 @@ import { layouts } from './airframes';
 import { makeVapor } from './vapor';
 import { loadTerrain, updateTerrainShadows, WORLD_SIZE, type TerrainData } from './terrain';
 import { recoveryPoint, spawnPoint, routeInfo } from './routes';
+import { Approach } from './approach';
+import { Rival } from './rival';
 import { landscapeMesh } from './landscape';
 import { elevation, loadRelief } from './relief';
 import { loadSurfaces } from './terrain-material';
@@ -57,7 +59,7 @@ const skyFragment=`
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
-interface Bot { name:string; mesh:THREE.Group; t:number; progress:number; speed:number; finishedAt:number|null; lane:number; }
+interface Bot { name:string; mesh:THREE.Group; pilot:Rival; finishedAt:number|null; }
 export interface RaceSnapshot { speed:number; altitude:number; stamina:number; boosting:boolean; gForce:number; throttle:number; stalled:boolean; progress:number; lap:number; gateDistance:number; elapsed:number; countdown:number; finished:boolean; place:number; total:number; pilots:{name:string;progress:number;time:number|null;self:boolean}[]; wrongWay:boolean; }
 
 export class FlightWorld {
@@ -72,12 +74,14 @@ export class FlightWorld {
   sky!:THREE.Mesh<THREE.SphereGeometry,THREE.ShaderMaterial>;water!:THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;
   gates:THREE.Group[]=[];bots:Bot[]=[];remotes=new Map<string,THREE.Group>();remoteData:Pilot[]=[];
   progress=0;startsAt=0;finishedAt=0;lapTimes:number[]=[];lapStart=0;paused=false;cameraMode=0;motionBlur=true;clouds=true;
-  onGate?:()=>void;onCrash?:()=>void;onFinish?:()=>void;onRespawn?:()=>void;
+  onGate?:()=>void;onFinish?:()=>void;onRespawn?:()=>void;
 
   private time=0;private last=performance.now();private menuOrigin=new THREE.Vector3();private prev=new THREE.Vector3();private crashCooldown=0;
   private online=false;private playerId='';private playerName='Maverick';private gatePassedAt=0;private frame=0;
 
   private pauseTimestamp=0;
+  private approach:Approach|null=null;
+  get recovering(){return this.approach!==null;}
   dynamicFov=true;
   private sun=new THREE.DirectionalLight();
   private ambient=new THREE.HemisphereLight();
@@ -268,23 +272,30 @@ export class FlightWorld {
 
     this.spawn(false,true);
     const names=['VESPER','GHOST','NOVA','ICARUS','KITE','SPECTRE','RAVEN'];
-    // Seeded AI follows the same circuit at balanced race speeds; it never competes as a human.
-    for(let i=0;i<Math.min(settings.bots,7);i++) {
-      const mesh=makeJet(jetById(['raptor','typhoon','flanker','mirage','gripen','eagle','rafale'][i]),[0xf5ba74,0xa3c8ed,0xe19ab1,0xe7ddb2][i%4]);
-      this.group.add(mesh);const t=1-(230+i*35)/this.terrain.route.getLength();
-      this.bots.push({name:names[i],mesh,t,progress:0,speed:174+i*2,finishedAt:null,lane:(i%2?1:-1)*(65+Math.floor(i/2)*15)});
-      mesh.position.copy(this.terrain.route.getPointAt(t));
+    const accents=[0xf5ba74,0xa3c8ed,0xe19ab1,0xe7ddb2];
+    const count=online?0:Math.min(settings.bots,names.length);
+    for(let i=0;i<count;i++){
+      const pilot=new Rival(this.terrain.route,this.aircraft.spec,i);
+      const mesh=makeJet(pilot.spec,accents[i%accents.length]);
+      mesh.position.copy(pilot.position);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),pilot.direction);
+      this.group.add(mesh);
+      this.bots.push({name:names[i],mesh,pilot,finishedAt:null});
     }
     this.camera.position.copy(this.aircraft.position).add(new THREE.Vector3(0,7,35).applyQuaternion(this.aircraft.quaternion));this.updateGateColors();
   }
   returnToMenu() {this.mode='menu';this.paused=false;this.jet.visible=true;this.bots.forEach(b=>{this.group.remove(b.mesh);this.disposeGroup(b.mesh);});this.bots=[];for(const m of this.remotes.values()){this.group.remove(m);this.disposeGroup(m);}this.remotes.clear();this.remoteData=[];this.updateGateColors();}
 
   spawn(notify=true,launch=false) {
-    if(notify&&this.crashCooldown>0)return;
+    if(notify&&(this.crashCooldown>0||Date.now()<this.startsAt||this.finishedAt))return;
     this.vapor.reset();
-    const {position,direction}=launch?spawnPoint(this.terrain.route,0):recoveryPoint(this.terrain.route,this.progress);
+    const route=this.terrain.route;
+    const recovery=launch?null:recoveryPoint(route,this.progress);
+    const {position,direction}=recovery??spawnPoint(route,0);
+    this.approach=recovery?new Approach(route,recovery.distance):null;
     const reserve=this.aircraft.stamina;
     this.aircraft.reset(position,direction);
+    if(recovery)this.aircraft.throttle=.72;
     this.aircraft.gForce=1;
     this.aircraft.boosting=false;
     this.crashCooldown=launch?0:3;
@@ -294,7 +305,7 @@ export class FlightWorld {
     this.camera.lookAt(position.clone().addScaledVector(direction,100));
     this.motion.resetHistory();
     this.updateGateColors();
-    if(notify)this.aircraft.stamina=Math.min(reserve,45);
+    if(!launch)this.aircraft.stamina=Math.min(reserve,45);
     if(notify){this.aircraft.crashes++;this.onRespawn?.();}
   }
   setRemotes(pilots:Pilot[],id:string){this.remoteData=pilots.filter(p=>p.id!==id);}
@@ -336,11 +347,14 @@ export class FlightWorld {
         }
         this.prev.copy(this.aircraft.position);
         const steps=3;
-        for(let i=0;i<steps;i++)this.aircraft.step(dt/steps,input,this.settings.assist,this.settings.weather==='windy'?Math.sin(this.time*0.19)*16:0);
+        if(input.pitch||input.yaw||input.roll)this.approach=null;
+        if(this.approach)input=this.approach.controls(this.aircraft,input);
+        for(let i=0;i<steps;i++)this.aircraft.step(dt/steps,input,!!this.approach||this.settings.assist,this.settings.weather==='windy'?Math.sin(this.time*0.19)*16:0);
         this.crashCooldown-=dt;
         const p=this.aircraft.position,ground=Math.max(3,elevation(this.ground.heights,p.x,p.z));
-        if((this.settings.collisions&&p.y<ground+5&&this.crashCooldown<=0)||Math.abs(p.x)>7200||Math.abs(p.z)>7200||p.y>12000||p.y<-100) {this.spawn();this.onCrash?.();}
+        if(this.crashCooldown<=0&&((this.settings.collisions&&p.y<ground+5)||Math.abs(p.x)>7200||Math.abs(p.z)>7200||p.y>12000||p.y<-100)) {this.spawn();}
         else if(crossedGate(this.prev,p,this.terrain.gates[this.progress%20],this.terrain.gateDirections[this.progress%20])) {
+          this.approach=null;
           this.progress++;this.gatePassedAt=timeNow;this.onGate?.();this.updateGateColors();
           if(this.progress%20===0){this.lapTimes.push((timeNow-this.lapStart)/1000);this.lapStart=timeNow;}
           if(this.progress>=this.settings.laps*20){this.finishedAt=timeNow;this.onFinish?.();}
@@ -348,14 +362,10 @@ export class FlightWorld {
       }
       if(live)for(const bot of this.bots) {
         if(bot.finishedAt)continue;
-        const old=bot.t;bot.t=(bot.t+dt*bot.speed/this.terrain.route.getLength())%1;
-        if(old>0.9&&bot.t<0.1)bot.progress++;
-        if(Math.floor(bot.t*20)>Math.floor(old*20)&&old<bot.t)bot.progress++;
-        if(bot.progress>=this.settings.laps*20){bot.finishedAt=timeNow;continue;}
-        const tangent=this.terrain.route.getTangentAt(bot.t);
-        const offset=new THREE.Vector3(tangent.z,0,-tangent.x).multiplyScalar(bot.lane).add(new THREE.Vector3(0,Math.cos(this.time*0.3+bot.speed)*15,0));
-        bot.mesh.position.copy(this.terrain.route.getPointAt(bot.t)).add(offset);
-        bot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),this.terrain.route.getTangentAt(bot.t));
+        bot.pilot.step(dt);
+        bot.mesh.position.copy(bot.pilot.position);
+        bot.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),bot.pilot.direction);
+        if(bot.pilot.progress>=this.settings.laps*20)bot.finishedAt=timeNow;
       }
       const alive=new Set(this.remoteData.map(p=>p.id));
       for(const [id,mesh] of this.remotes)if(!alive.has(id)){this.group.remove(mesh);this.disposeGroup(mesh);this.remotes.delete(id);}
@@ -390,11 +400,11 @@ export class FlightWorld {
       this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,targetFov,1-Math.exp(-dt*3.8));this.camera.updateProjectionMatrix();
 
       
-      const pilots=[{name:this.playerName,progress:this.progress,time:this.finishedAt||null,self:true},...this.bots.map(b=>({name:`${b.name} · AI`,progress:b.progress,time:b.finishedAt,self:false})),...this.remoteData.map(p=>({name:p.name,progress:p.progress,time:p.finishedAt,self:false}))].sort((a,b)=>b.progress-a.progress||(a.time&&b.time?a.time-b.time:0));
+      const pilots=[{name:this.playerName,progress:this.progress,time:this.finishedAt||null,self:true},...this.bots.map(b=>({name:`${b.name} · AI`,progress:b.pilot.progress,time:b.finishedAt,self:false})),...this.remoteData.map(p=>({name:p.name,progress:p.progress,time:p.finishedAt,self:false}))].sort((a,b)=>b.progress-a.progress||(a.time&&b.time?a.time-b.time:0));
 
       const gate=this.terrain.gates[this.progress%20];
       const forward=new THREE.Vector3(0,0,-1).applyQuaternion(this.aircraft.quaternion);
-      snapshot={speed:this.aircraft.speed,altitude:this.aircraft.position.y,stamina:this.aircraft.stamina,boosting:this.aircraft.boosting,gForce:this.aircraft.gForce,throttle:this.aircraft.throttle,stalled:this.aircraft.stalled,progress:this.progress,lap:Math.min(this.settings.laps,Math.floor(this.progress/20)+1),gateDistance:this.aircraft.position.distanceTo(gate),elapsed:Math.max(0,((this.finishedAt||timeNow)-this.startsAt)/1000),countdown:Math.max(0,Math.ceil((this.startsAt-timeNow)/1000)),finished:!!this.finishedAt,place:pilots.findIndex(p=>p.self)+1,total:pilots.length,pilots,wrongWay:forward.dot(gate.clone().sub(this.aircraft.position).normalize())<-0.1&&timeNow-this.gatePassedAt>3000};
+      snapshot={speed:this.aircraft.speed,altitude:this.aircraft.position.y,stamina:this.aircraft.stamina,boosting:this.aircraft.boosting,gForce:this.aircraft.gForce,throttle:this.aircraft.throttle,stalled:this.aircraft.stalled,progress:this.progress,lap:Math.min(this.settings.laps,Math.floor(this.progress/20)+1),gateDistance:this.aircraft.position.distanceTo(gate),elapsed:Math.max(0,((this.finishedAt||timeNow)-this.startsAt)/1000),countdown:Math.max(0,Math.ceil((this.startsAt-timeNow)/1000)),finished:!!this.finishedAt,place:pilots.findIndex(p=>p.self)+1,total:pilots.length,pilots,wrongWay:!this.approach&&forward.dot(gate.clone().sub(this.aircraft.position).normalize())<-0.1&&timeNow-this.gatePassedAt>3000};
       const activeGate=this.gates[this.progress%20];activeGate.scale.setScalar(1+Math.sin(this.time*3)*0.008);
     }
     this.updateVisuals(dt,input);
