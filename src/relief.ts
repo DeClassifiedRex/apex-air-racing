@@ -220,5 +220,22 @@ export function reliefMesh({heights,surface}:ReturnType<typeof decodeRelief>,mat
     }
   };
   root.userData.dispose=()=>{map.dispose();survey.dispose();depth.dispose()};
-  return {root,update};
+  // Sample the displayed triangle at the placement anchor. The fine
+  // subdivisions contribute less than half a metre of extra displacement.
+  const groundAt=(x:number,z:number)=>{
+    const u=T.MathUtils.clamp((x+7500)/spacing,0,side-1.001);
+    const v=T.MathUtils.clamp((z+7500)/spacing,0,side-1.001);
+    const patch=patches[Math.floor(v/cells)*tiles+Math.floor(u/cells)];
+    const step=Math.max(1,steps[patch.level]);
+    const triangle=(stride:number)=>{
+      const a=Math.floor(u/stride)*stride,b=Math.floor(v/stride)*stride;
+      const s=(u-a)/stride,t=(v-b)/stride;
+      const i=b*side+a,dz=stride*side;
+      const h=heights[i],right=heights[i+stride],down=heights[i+dz],corner=heights[i+stride+dz];
+      return s+t<=1?h+s*(right-h)+t*(down-h):corner+(1-s)*(down-corner)+(1-t)*(right-corner);
+    };
+    const h=triangle(step);
+    return patch.morph>0?T.MathUtils.lerp(h,triangle(step*2),patch.morph):h;
+  };
+  return {root,update,groundAt};
 }

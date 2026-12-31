@@ -17,6 +17,7 @@ const scatter=shared+`
   uniform sampler2D landHeight;
   uniform vec3 eye,skyColor,hazeColor,sunlight,sunDir,cloudCenter;
   uniform float time,cloudCover,cloudSteps,night;
+  uniform float weatherFog;
   uniform vec4 trail[12];
   float density(vec3 world,float local){
     vec3 p=world-vec3(3.5,0.,1.3)*time;
@@ -66,9 +67,11 @@ const scatter=shared+`
         vec3 p=eye+ray*(float(i)+jitter)*interval;
         float air=exp(-max(0.,p.y)*.00045);
         float valley=exp(-max(0.,p.y)*.0022);
-        float extinction=(air*.000039+valley*.00006)*interval;
+        float mist=weatherFog*(.28+.72*exp(-max(0.,p.y)*.0013));
+        float extinction=(air*.000039+valley*.00006+mist)*interval;
         float fraction=1.-exp(-extinction);
         vec3 lit=hazeColor*(.44+.24*phase)+sunlight*mie*.1*visible(p);
+        lit=mix(lit,hazeColor*.82,clamp(weatherFog*1200.,0.,1.));
         radiance+=lit*trans*fraction;
         trans*=1.-fraction;
       }
@@ -147,6 +150,7 @@ export class AtmospherePass extends Pass {
   private center=new T.Vector3();
   private pixel=new T.Vector2();
   private sky!:Record<string,T.IUniform>;
+  readonly weatherFog={value:0};
   constructor(private camera:T.PerspectiveCamera,noise:Uint8Array){
     super();
     const volume=new T.Data3DTexture(noise,64,64,64);
@@ -155,7 +159,7 @@ export class AtmospherePass extends Pass {
     volume.magFilter=volume.minFilter=T.LinearFilter;
     volume.needsUpdate=true;
     this.raymarch=new FullScreenQuad(new T.ShaderMaterial({
-      uniforms:{depth:this.depth,clipRange:this.clipRange,noiseVolume:{value:volume},
+      uniforms:{depth:this.depth,clipRange:this.clipRange,noiseVolume:{value:volume},weatherFog:this.weatherFog,
         landHeight:{value:null},eye:{value:camera.position},inverseProjection:{value:camera.projectionMatrixInverse},
         worldMatrix:{value:camera.matrixWorld},cloudCenter:{value:this.center},trail:{value:this.trail}},
       vertexShader,fragmentShader:scatter,depthTest:false,depthWrite:false

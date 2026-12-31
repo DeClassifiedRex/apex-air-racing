@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { COURSES } from '../src/data';
 import { readTerrain } from '../src/terrain';
 import { decodeRelief,elevation,side } from '../src/relief';
+import { shapeOutcrops } from '../src/outcrops';
 import { populate, corridor, type Kind } from '../src/placements';
 
 const survey=COURSES.map(course=>{
@@ -12,6 +13,7 @@ const survey=COURSES.map(course=>{
   const packed=gunzipSync(readFileSync('public/world/relief-'+course.id+'.bin'));
   const {heights}=decodeRelief(packed.buffer.slice(packed.byteOffset,packed.byteOffset+packed.byteLength) as ArrayBuffer);
   assert.equal(heights.length,side**2);
+  const outcrops=shapeOutcrops(course,data,heights);
   const {route,gates,gateDirections}=data;
   assert.equal(gates.length,20);
   const path=route.getSpacedPoints(Math.ceil(route.getLength()/4));
@@ -63,7 +65,7 @@ const survey=COURSES.map(course=>{
     }
   }
   console.log(course.id,clearance.toFixed(1),gateRim.toFixed(1),JSON.stringify(counts));
-  return {id:course.id,clearance,gateRim,counts};
+  return {id:course.id,outcrops,clearance,gateRim,counts};
 });
 mkdirSync('test-results/terrain',{recursive:true});
 writeFileSync('test-results/terrain/clearance.json',JSON.stringify(survey,null,2));

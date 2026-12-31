@@ -41,7 +41,7 @@ const projection=`
   uniform highp sampler2D survey;
   uniform sampler2D contactMap;
   uniform vec2 contactCenter;
-  uniform float cloudTime,coverage,snowLine,biome,treeLine;
+  uniform float cloudTime,coverage,snowLine,biome,treeLine,wetness;
   uniform vec3 stoneTint,groundTint;
   varying vec3 land,landNormal,landMasks;
   struct Surface { vec3 color; vec3 slope; float rough; float height; float ao; };
@@ -206,6 +206,7 @@ const ground=`
   float alteration=detailAt(regionDetail,(land+vec3(variation*21.,0.,twist*15.))/148.,weights).a;
   regionalTone*=.78+.45*alteration;
   float dampness=clamp(wet*.24+shore*.87+basin*.28,0.,1.)*(1.-snowCover)*(1.-dryDust*.85);
+  dampness=max(dampness,wetness*(.68+.32*basin)*(1.-snowCover));
   float cavity=smoothstep(.49,.98,hollow)*(.68+.32*sediment);
   float cracks=1.-smoothstep(.16,.52,fracture.a);
   float occlusion=1.-.36*cavity-.23*cracks*rock;
@@ -224,16 +225,17 @@ const ground=`
 export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof loadSurfaces>>) {
   const material=new T.MeshStandardMaterial({roughness:.9,metalness:0});
   const cloudTime={value:0},coverage={value:0};
-  material.userData={cloudTime,coverage,lightDirection:new T.Vector3(0,1,0),stoneDetail:{value:library.layers[0].detail}};
+  material.userData={cloudTime,coverage,wetness:{value:0},lightDirection:new T.Vector3(0,1,0),stoneDetail:{value:library.layers[0].detail}};
   material.addEventListener('dispose',library.dispose);
   const index=['alpine','desert','island','arctic','volcanic','city','coastal','forest'].indexOf(course.biome);
   const rockTints=[[.84,1.16,1.46],[.72,.41,.28],[1.28,1.48,1.62],[.56,.71,1.06],[.82,.96,1.14],[.94,.97,1.1],[.6,.76,1.04],[.55,.79,.92]];
+  material.userData.stoneTint={value:new T.Vector3(...rockTints[index])};
   const snow=course.biome==='arctic'?course.terrain*.16:course.biome==='alpine'?course.terrain*.69:1e5;
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       contactMap:material.userData.contactMap,contactCenter:material.userData.contactCenter,
-      cloudTime,coverage,biome:{value:index},
-      stoneTint:{value:new T.Vector3(...rockTints[index])},
+      cloudTime,coverage,wetness:material.userData.wetness,biome:{value:index},
+      stoneTint:material.userData.stoneTint,
       groundTint:{value:course.biome==='desert'?new T.Vector3(1.43,1.02,.68):course.biome==='arctic'?new T.Vector3(1.,1.,1.1):new T.Vector3(.62,1.19,.74)},
       snowLine:{value:snow},treeLine:{value:course.terrain*.55},
       elevationMap:material.userData.elevationMap,survey:material.userData.survey

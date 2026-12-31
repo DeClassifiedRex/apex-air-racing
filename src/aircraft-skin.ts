@@ -228,6 +228,9 @@ function atlas(spec: JetSpec) {
 }
 
 const textures = new Map<string, { texture: T.CanvasTexture, users: number }>();
+const finish=new T.TextureLoader().load('/world/materials/airframe.webp');
+finish.wrapS=finish.wrapT=T.RepeatWrapping;
+finish.anisotropy=4;
 
 export function paintedSkin(spec: JetSpec) {
   const shared = textures.get(spec.id) ?? { texture: atlas(spec), users: 0 };
@@ -235,7 +238,7 @@ export function paintedSkin(spec: JetSpec) {
   shared.users++;
   const layout = layouts[spec.id];
   const skin = new T.MeshStandardMaterial({
-    color: spec.color, roughness: .5, metalness: .04, side: T.DoubleSide,
+    color: spec.color, roughness: .47, metalness: .08, side: T.DoubleSide,
     bumpMap: shared.texture, bumpScale: .024
   });
   skin.addEventListener('dispose', () => {
@@ -244,7 +247,11 @@ export function paintedSkin(spec: JetSpec) {
       textures.delete(spec.id);
     }
   });
+  const wetness={value:0};
+  skin.userData.wetness=wetness;
   skin.onBeforeCompile = shader => {
+    shader.uniforms.paintFinish={value:finish};
+    shader.uniforms.wetness=wetness;
     shader.uniforms.airframeInfo = {value: new T.Vector4(layout.cockpit,layout.body,layout.intake,layout.tail)};
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `
       #include <common>
@@ -261,6 +268,8 @@ export function paintedSkin(spec: JetSpec) {
       varying vec3 panelPosition;
       varying vec3 panelNormal;
       uniform vec4 airframeInfo;
+      uniform sampler2D paintFinish;
+      uniform float wetness;
     `).replace('#include <color_fragment>', `
       #include <color_fragment>
       vec3 p = panelPosition;
@@ -272,6 +281,12 @@ export function paintedSkin(spec: JetSpec) {
       float blend = smoothstep(.42, .87, abs(n.x));
       blend *= 1.-smoothstep(1.8,2.5,abs(p.x))*(1.-smoothstep(.35,.85,p.y));
       vec3 plate = mix(texture2D(bumpMap, plan).rgb, texture2D(bumpMap, side).rgb, blend);
+      vec3 weight=pow(abs(n),vec3(5.));
+      weight/=max(.001,dot(weight,vec3(1.)));
+      vec4 fx=texture2D(paintFinish,p.zy/1.9);
+      vec4 fy=texture2D(paintFinish,p.zx/1.9);
+      vec4 fz=texture2D(paintFinish,p.xy/1.9);
+      vec4 coat=fx*weight.x+fy*weight.y+fz*weight.z;
       float tone = dot(plate, vec3(.22,.7,.08));
       float wear = sin(p.x*7.+p.z*2.4)*sin(p.z*4.-p.x*6.)*.018;
       float grain = sin(p.z*139.+p.x*191.)*sin(p.y*252.-p.x*86.);
@@ -294,17 +309,22 @@ export function paintedSkin(spec: JetSpec) {
       shadow *= 1.-.15*(1.-smoothstep(-.45,.1,p.y));
       vec3 finish = plate / vec3(.73,.75,.765);
       diffuseColor.rgb *= finish*finish * (shadow + wear + grain*.012);
+      diffuseColor.rgb *= clamp(.94+coat.a*.3,.86,1.08)*(1.-wetness*.11);
       diffuseColor.rgb *= mix(vec3(1.),vec3(.78,.71,.65),aft);
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.57,.59,.62),exposed*.86);
       float height = bumpScale * (tone + wear*.32 + grain*.007);
     `).replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor + wear*2. + grain*.035 + recess*.13 - edge*.09-exposed*.18,.28,.82);
+      roughnessFactor = clamp(roughnessFactor + wear*2. + grain*.035 + recess*.13 - edge*.09-exposed*.18
+        +(coat.b-.5)*.25-wetness*.19,.18,.82);
     `).replace('#include <metalnessmap_fragment>', `
       #include <metalnessmap_fragment>
       metalnessFactor = mix(metalnessFactor,.82,exposed);
     `).replace('#include <normal_fragment_maps>', `
+      vec3 abrasion=vec3(0.,fx.g-.5,fx.r-.5)*weight.x+
+                    vec3(fy.g-.5,0.,fy.r-.5)*weight.y+vec3(fz.rg-.5,0.)*weight.z;
       vec2 gradient = vec2(dFdx(height),dFdy(height));
+      gradient-=vec2(dot(dFdx(p),abrasion),dot(dFdy(p),abrasion))*.37;
       normal = perturbNormalArb(-vViewPosition,normal,gradient,faceDirection);
     `);
   };

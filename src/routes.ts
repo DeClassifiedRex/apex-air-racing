@@ -108,3 +108,17 @@ export function spawnPoint(route: Circuit, progress: number, slot=0) {
   }
   return {position,direction};
 }
+
+// A recovery is separate from the starting grid. Re-fly the approach to
+// the last accepted gate without counting that gate twice. Use a wrapped
+// arc-length offset so the same rule works across the finish line.
+export function recoveryPoint(route: Circuit, progress: number) {
+  const length=route.getLength();
+  const gate=progress%20;
+  const runUp=progress===0?760:length/20+220;
+  const t=(gate/20-runUp/length+1)%1;
+  const position=route.getPointAt(t);
+  const lookAhead=route.getPointAt((t+160/length)%1);
+  const direction=lookAhead.sub(position).normalize();
+  return {position,direction};
+}

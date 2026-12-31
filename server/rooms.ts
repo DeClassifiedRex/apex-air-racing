@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as THREE from 'three';
-import { COURSES, DEFAULT_SETTINGS, JETS, courseById, timeOfDay, cycleSpeed, type RaceSettings } from '../src/data.js';
-import { createRoute, spawnPoint } from '../src/routes.js';
+import { COURSES, DEFAULT_SETTINGS, JETS, courseById, timeOfDay, cycleSpeed, weatherOf, type RaceSettings } from '../src/data.js';
+import { createRoute, recoveryPoint, spawnPoint } from '../src/routes.js';
 import { crossedGate } from '../src/physics.js';
 
 export interface Pilot {
@@ -48,7 +48,7 @@ export function validateSettings(value:unknown):RaceSettings {
     map:COURSES.some(c=>c.id===v.map)?String(v.map):'alpine',
     laps:Number.isInteger(v.laps)&&Number(v.laps)>=1&&Number(v.laps)<=10?Number(v.laps):3,
     bots:Number.isInteger(v.bots)&&Number(v.bots)>=0&&Number(v.bots)<=7?Number(v.bots):0,
-    weather:['clear','cloudy','windy'].includes(String(v.weather))?v.weather as RaceSettings['weather']:'clear',
+    weather:weatherOf(v.weather),
     time:timeOfDay(v.time),
     dynamicTime:v.dynamicTime===true,
     cycleSpeed:cycleSpeed(v.cycleSpeed),
@@ -109,6 +109,7 @@ export async function handleRoomRequest(body:unknown,local=false,injectedStore?:
         if(action==='settings') {
           if(r.status!=='lobby')fail('Settings are locked during the race',409);
           r.settings=validateSettings(b.settings);r.settings.maxPlayers=Math.max(r.players.length,r.settings.maxPlayers);
+          if(JETS.some(j=>j.id===b.jet))p.jet=String(b.jet);
           r.players.forEach(p=>p.ready=false);
         }
         if(action==='start') {
@@ -117,7 +118,7 @@ export async function handleRoomRequest(body:unknown,local=false,injectedStore?:
           r.status='racing';r.startsAt=now+5000;
           const route=getRoute(r.settings.map);
           r.players.forEach((p,i)=>{
-            p.progress=0;p.finishedAt=null;p.ready=false;
+            p.progress=0;p.finishedAt=null;p.ready=false;p.lastRespawn=0;
             p.position=spawnPoint(route,0,i).position.toArray();
             p.quaternion=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,-1),route.getTangentAt(0)).toArray();
           });
@@ -129,10 +130,10 @@ export async function handleRoomRequest(body:unknown,local=false,injectedStore?:
           const rotation=b.quaternion as number[],length=Math.hypot(...rotation);if(Math.abs(length-1)>0.1)fail('Invalid orientation');
           const position=new THREE.Vector3().fromArray(b.position as number[]),previous=new THREE.Vector3().fromArray(p.position);
           const route=getRoute(r.settings.map);
-          const respawnPoint=spawnPoint(route,p.progress).position;
+          const respawnPoint=recoveryPoint(route,p.progress).position;
           const legalRespawn=b.respawn===true&&now-p.lastRespawn>2500&&position.distanceTo(respawnPoint)<160;
           const maxDistance=390*Math.min(2,(now-previousSeen)/1000)+90;
-          if(now>=r.startsAt&&(position.distanceTo(previous)<=maxDistance||legalRespawn)) {
+          if(now>=r.startsAt&&(b.respawn===true?legalRespawn:position.distanceTo(previous)<=maxDistance)) {
             if(legalRespawn)p.lastRespawn=now;
             if(!legalRespawn&&!p.finishedAt&&crossedGate(previous,position,route.getPointAt((p.progress%20)/20),route.getTangentAt((p.progress%20)/20),150))p.progress++;
             p.position=position.toArray();p.quaternion=rotation;

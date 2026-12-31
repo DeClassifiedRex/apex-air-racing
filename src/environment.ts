@@ -14,7 +14,8 @@ export function atmosphere(minutes:number,weather:RaceSettings['weather']) {
   const altitude=Math.sin(angle)*39;
   const day=smoothstep(altitude,-9,6);
   const night=1-smoothstep(altitude,-12,-3);
-  const clear=weather==='cloudy'?.62:1;
+  const rain=weather==='rain',fog=weather==='fog';
+  const clear=rain?.38:fog?.49:weather==='cloudy'?.62:1;
   const warmth=1-smoothstep(altitude,1,24);
   const arc=(minutes-720)*Math.PI/720;
   const horizontal=Math.cos(altitude*rad);
@@ -31,11 +32,18 @@ export function atmosphere(minutes:number,weather:RaceSettings['weather']) {
   haze.lerp(new T.Color('#ffa371'),twilight*.78);
   sky.lerp(new T.Color('#4b6493'),twilight*.58);
   if(weather==='cloudy')sky.lerp(haze,.32);
+  if(rain){
+    sky.lerp(new T.Color('#586775'),day*.76);
+    haze.lerp(new T.Color('#8c9ba5'),day*.72);
+  }
+  if(fog)sky.lerp(haze,.78);
   const lightDirection=direction.clone().lerp(moon,1-smoothstep(altitude,-8,-1)).normalize();
   lightDirection.y=Math.max(.035,lightDirection.y);
   lightDirection.normalize();
   return {altitude,day,night,sky,haze,sunColor,moonColor,direction,moon,lightDirection,light,
-    sunlight:sunLight,moonlight:moonLight,exposure:lerp(1.21,.91,day),cover:weather==='cloudy'?1.3:.58};
+    sunlight:sunLight,moonlight:moonLight,exposure:lerp(1.21,.91,day),
+    cover:rain?1.55:fog?1.05:weather==='cloudy'?1.3:.58,
+    wetness:rain?1:fog?.18:0,visibility:rain?.00023:fog?.00078:0};
 }
 
 

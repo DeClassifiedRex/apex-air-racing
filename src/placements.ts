@@ -2,7 +2,7 @@ import type { Course } from './data';
 import { hash, noise, landscape, type TerrainData } from './terrain';
 import { elevation } from './relief';
 
-export type Kind='cliff'|'rock'|'pine'|'fir'|'broadleaf'|'palm'|'shrub'|'fern'|'grass'|'fallen';
+export type Kind='rock'|'pine'|'fir'|'broadleaf'|'palm'|'shrub'|'fern'|'grass'|'fallen';
 export interface Placement {
   kind:Kind;
   x:number; y:number; z:number;
@@ -79,18 +79,6 @@ export function populate(course:Course,data:TerrainData,heights:Float32Array,
     if(urban&&!park&&Math.min(Math.abs(x%140),Math.abs(z%140))<28)continue;
     const street=urban&&Math.abs(Math.abs(x-Math.round(x/140)*140)-18)<4&&Math.abs(z-Math.round(z/140)*140)>23;
     if(urban&&!park&&!street)continue;
-    if(steep>.78&&y>38&&r(3)<.006+.077*patch**2&&(!city||!urban)){
-      const width=34+82*r(4);
-      const height=width*(.31+.66*r(7));
-      // Long axes follow the contour, with the overhang facing downhill.
-      const bearing=Math.atan2(-dx,-dz);
-      add('cliff',x,z,width,height,width*(.34+.23*r(8)),bearing,Math.floor(3*r(14)),tint,dx,dz);
-      if(r(15)>.54){
-        const distance=width*.43;
-        const px=x+distance*Math.cos(bearing),pz=z-distance*Math.sin(bearing);
-        add('cliff',px,pz,width*.71,height*.65,width*.38,bearing+.2,Math.floor(3*r(18)),tint*.92,dx,dz);
-      }
-    }
     const talus=steep>.28&&steep<1.4&&hollow>.45;
     const shore=y<36;
     const rockChance=(.006+.036*patch**2+.07*Number(talus)+.046*Number(shore)+flow*.014)*landscape.rockDensity;
@@ -120,8 +108,12 @@ export function populate(course:Course,data:TerrainData,heights:Float32Array,
       if(r(35)<.013)add('fallen',x+5,z,h*.66,h*.035,h*.04,angle,0,tint,dx,dz);
     }
     if(r(36)<(arid||tundra?.055:.29)*patch){
-      const h=.6+2*r(37);
-      add('shrub',x+3,z-3,h*1.25,h,h,angle,0,tint,dx,dz);
+      const h=.65+2.4*r(37);
+      add('shrub',x+3,z-3,h*1.42,h,h*1.34,angle,Math.floor(3*r(43)),tint,dx,dz);
+      if(patch>.62&&r(44)>.5){
+        const w=h*.7;
+        add('shrub',x+3+w,z-2,w*1.4,w,w*1.1,angle+1,Math.floor(3*r(45)),tint*.87,dx,dz);
+      }
     }
     if(forest&&r(38)<.14*wet&&zone>.48)add('fern',x-4,z+3,1.4,1.4,1.4,angle,0,tint,dx,dz);
     if(forest&&r(39)<.41&&patch>.24){

@@ -5,6 +5,7 @@ import { JETS, COURSES, DEFAULT_SETTINGS } from '../src/data';
 import { Aircraft, EMPTY_INPUT, crossedGate } from '../src/physics';
 import { readFileSync } from 'node:fs';
 import { createRoute, readTerrain } from '../src/terrain';
+import { recoveryPoint, spawnPoint } from '../src/routes';
 
 test('all airframes have equal budgets and none strictly dominates another',()=>{
   assert.equal(JETS.length,13);assert.equal(new Set(JETS.map(j=>j.id)).size,13);
@@ -44,6 +45,27 @@ test('gate detection counts only forward crossings through the aperture',()=>{
   assert.equal(crossedGate(new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,0),c,n),false);
 });
 const generateTerrain=(course:typeof COURSES[number])=>readTerrain(course,readFileSync('public/world/'+course.id+'.bin').buffer as ArrayBuffer);
+test('recovery gives a clear run-up before every gate, including lap rollover',()=>{
+  for(const course of COURSES){
+    const {route,sample,gates,gateDirections}=generateTerrain(course);
+    for(let progress=0;progress<=20;progress++){
+      const {position,direction}=recoveryPoint(route,progress);
+      const target=gates[progress%20];
+      assert.ok(position.distanceTo(target)>500,course.id+' gate '+progress);
+      assert.ok(position.clone().sub(target).dot(gateDirections[progress%20])<0);
+      assert.ok(position.y-sample(position.x,position.z)>100);
+      assert.ok(direction.dot(target.clone().sub(position))>0);
+      const jet=new Aircraft(JETS[0]);
+      jet.reset(position,direction);
+      for(let i=0;i<180;i++){
+        jet.step(1/60,EMPTY_INPUT,true,0);
+        const p=jet.position;
+        assert.ok(p.y>Math.max(3,sample(p.x,p.z))+5,course.id+' gate '+progress);
+      }
+    }
+    assert.ok(spawnPoint(route,0).position.distanceTo(gates[0])<191);
+  }
+});
 test('ten deterministic courses are closed, distinct, and have terrain clearance',()=>{
   assert.equal(COURSES.length,10);const signatures=new Set<string>();
   for(const c of COURSES){const data=generateTerrain(c),route=createRoute(c);assert.ok(route.getPointAt(0).distanceTo(route.getPointAt(1))<0.01);

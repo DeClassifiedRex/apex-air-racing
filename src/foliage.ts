@@ -43,14 +43,35 @@ export function plant(kind:Kind,near:boolean,variation=0){
   if(kind==='fallen'){
     branch(vec(-.5,-.12,0),vec(.5,.14,0),.42,.25,7);
     for(let j=0;j<5;j++)branch(vec(j*.18-.4,0,0),vec(j*.18-.25,.65,Math.cos(j*5)*.7),.09,.01,4);
-  }else if(kind==='grass'||kind==='shrub'){
-    const grass=kind==='grass';
-    for(let j=0;j<(grass?3:5);j++){
+  }else if(kind==='shrub'){
+    // Extend crooked woody stems into the crown. Each branch has its own
+    // spread and a secondary spray, with an extra upper tier for close views.
+    const count=near?17:8;
+    for(let j=0;j<count;j++){
+      const a=j*2.4+variation*.64;
+      const radii=.28+.13*Math.sin(j*5.1+variation);
+      const start=vec(Math.sin(a)*.05,-.06,Math.cos(a)*.05);
+      const tip=vec(Math.cos(a)*radii,.45+.28*Math.sin(j*3.7+variation),Math.sin(a)*radii);
+      const branchPoint=start.clone().lerp(tip,.63);
+      const side=vec(-Math.sin(a),0,Math.cos(a));
+      if(near)branch(start,tip,.026,.009,5);
+      const height=tip.clone().sub(start);
+      card(10,branchPoint,side.clone().multiplyScalar(.41),height.clone().multiplyScalar(.55));
+      card(10,start.clone().lerp(tip,.35),side.clone().multiplyScalar(.45),height.clone().multiplyScalar(.65).addScaledVector(side,.12));
+      if(near){
+        const twig=tip.clone().addScaledVector(side,.15).addScaledVector(up,.14);
+        branch(branchPoint,twig,.012,.003,3);
+        card(10,tip,side.clone().multiplyScalar(.31),vec(-Math.cos(a)*.1,.25,-Math.sin(a)*.1));
+        card(10,twig,vec(.27,0,.14),vec(.05,.14,.09));
+      }
+    }
+  }else if(kind==='grass'){
+    for(let j=0;j<3;j++){
       const a=j*2.4;
-      card(grass?12+variation*2+j%2:10,vec(Math.sin(a)*.14,-.09,Math.cos(a)*.14),
+      card(12+variation*2+j%2,vec(Math.sin(a)*.14,-.09,Math.cos(a)*.14),
         vec(Math.cos(a)*.8,0,Math.sin(a)*.8),vec(Math.sin(a)*.16,.87+.21*Math.sin(a*4),Math.cos(a)*.16));
     }
-    if(near&&grass){
+    if(near){
       for(let j=0;j<24;j++){
         const a=j*2.4;
         const base=vec(Math.sin(a)*.3,-.1,Math.cos(a)*.3);
@@ -112,10 +133,11 @@ export function plant(kind:Kind,near:boolean,variation=0){
   return geo;
 }
 
-export function foliageMaterial(atlas:T.Texture,bark:T.Texture,detail:T.Texture,time:{value:number}){
+export function foliageMaterial(atlas:T.Texture,bark:T.Texture,detail:T.Texture,land:T.MeshStandardMaterial){
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.91,metalness:0,alphaTest:.34});
   mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{canopy:{value:atlas},bark:{value:bark},barkNormal:{value:detail},windTime:time});
+    Object.assign(shader.uniforms,{canopy:{value:atlas},bark:{value:bark},barkNormal:{value:detail},
+      windTime:land.userData.cloudTime,horizon:{value:land.userData.shade},wetness:land.userData.wetness});
     shader.vertexShader=`
       varying vec2 leafUV;
       varying vec3 leafPos;
@@ -134,6 +156,8 @@ export function foliageMaterial(atlas:T.Texture,bark:T.Texture,detail:T.Texture,
       varying vec2 leafUV;
       varying vec3 leafPos;
       uniform sampler2D canopy,bark,barkNormal;
+      uniform sampler2D horizon;
+      uniform float wetness;
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       bool woody=leafUV.y<0.&&leafUV.y>-1.2;
@@ -141,15 +165,22 @@ export function foliageMaterial(atlas:T.Texture,bark:T.Texture,detail:T.Texture,
       vec4 leaf=woody?texture2D(bark,leafUV):blade?vec4(.12,.17,.055,1.):texture2D(canopy,leafUV);
       diffuseColor.rgb*=leaf.rgb*(woody?1.:.74+.26*smoothstep(0.,.72,leafUV.y));
       diffuseColor.a*=woody?1.:leaf.a;
+      float sunlight=texture2D(horizon,(leafPos.xz/15000.+.5)*960./961.+.5/961.).a;
+      diffuseColor.rgb*=1.-wetness*.15;
+    `).replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      roughnessFactor-=wetness*.27;
     `).replace('#include <normal_fragment_maps>',`
       #include <normal_fragment_maps>
       if(woody)normal=normalize(normal+vec3(texture2D(barkNormal,leafUV).rg-.5,0.)*.45);
       else normal=normalize(mix(normal,mat3(viewMatrix)*vec3(0.,1.,0.),.32));
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
+      reflectedLight.directDiffuse*=sunlight;
+      reflectedLight.directSpecular*=sunlight;
       if(!woody){
         float trans=max(0.,dot(-normal,directionalLights[0].direction));
-        reflectedLight.directDiffuse+=diffuseColor.rgb*directionalLights[0].color*(.06+.16*trans);
+        reflectedLight.directDiffuse+=diffuseColor.rgb*directionalLights[0].color*(.06+.16*trans)*sunlight;
       }
     `);
   };

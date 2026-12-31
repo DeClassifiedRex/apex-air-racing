@@ -6,9 +6,9 @@ import { makeJet } from './jet';
 import { layouts } from './airframes';
 import { makeVapor } from './vapor';
 import { loadTerrain, updateTerrainShadows, WORLD_SIZE, type TerrainData } from './terrain';
-import { spawnPoint, routeInfo } from './routes';
+import { recoveryPoint, spawnPoint, routeInfo } from './routes';
 import { landscapeMesh } from './landscape';
-import { loadRelief } from './relief';
+import { elevation, loadRelief } from './relief';
 import { loadSurfaces } from './terrain-material';
 import { loadScenery } from './scenery';
 import { AtmospherePass } from './atmosphere';
@@ -93,7 +93,7 @@ export class FlightWorld {
     this.jet.userData.gear(this.mode==='hangar',this.mode==='race'?this.aircraft.speed:0,dt);
 
     this.jet.userData.animate(this.aircraft,input,this.visualTime,dt);
-    if(this.mode==='race'&&!this.paused)this.vapor.update(this.aircraft,this.camera,dt,this.settings.weather==='cloudy');
+    if(this.mode==='race'&&!this.paused)this.vapor.update(this.aircraft,this.camera,dt,this.settings.weather==='cloudy'||this.settings.weather==='rain');
     else if(this.mode!=='race')this.vapor.reset();
     for(const mesh of this.remotes.values())mesh.userData.lod(this.camera,height);
     for(const bot of this.bots)bot.mesh.userData.lod(this.camera,height);
@@ -225,17 +225,20 @@ export class FlightWorld {
     sky.hazeColor.value.copy(state.haze);
     sky.cloudCover.value=this.clouds?state.cover:0;
     this.ground.material.userData.coverage.value=Math.min(1,sky.cloudCover.value);
+    this.ground.material.userData.wetness.value=state.wetness;
+    this.air.weatherFog.value=state.visibility;
+    this.motion.uniforms.rain.value=settings.weather==='rain'?1:0;
     this.ground.root.userData.structures.userData.update();
     this.sun.color.copy(state.light);
     this.sun.intensity=1;
-    this.sun.shadow.radius=2.1+state.night*1.5;
+    this.sun.shadow.radius=2.1+state.night*1.5+state.wetness*1.8;
     this.ambient.color.copy(state.sky).lerp(state.haze,.5).addScalar(.046*state.night);
     this.ambient.groundColor.set(this.course.rock).multiplyScalar(.2+state.day*.82);
     this.ambient.intensity=.89+state.day*.43;
     this.scene.environmentIntensity=.36+state.day*.27;
     const fog=this.scene.fog as THREE.FogExp2;
     fog.color.copy(state.haze).multiplyScalar(.52+.18*state.day);
-    fog.density=settings.weather==='cloudy'?.00015:.000092;
+    fog.density=settings.weather==='cloudy'?.00015:.000092+state.visibility*.45;
     this.water.material.uniforms.waterColor.value.set(this.course.water).multiplyScalar(.09+state.day*.86);
     this.renderer.toneMappingExposure=state.exposure;
     // The direct light moves every frame. Rebuild the filtered probe only
@@ -263,7 +266,7 @@ export class FlightWorld {
     this.aircraft.crashes=0;
     this.cycleSeconds=0;
 
-    this.spawn(false);
+    this.spawn(false,true);
     const names=['VESPER','GHOST','NOVA','ICARUS','KITE','SPECTRE','RAVEN'];
     // Seeded AI follows the same circuit at balanced race speeds; it never competes as a human.
     for(let i=0;i<Math.min(settings.bots,7);i++) {
@@ -276,12 +279,21 @@ export class FlightWorld {
   }
   returnToMenu() {this.mode='menu';this.paused=false;this.jet.visible=true;this.bots.forEach(b=>{this.group.remove(b.mesh);this.disposeGroup(b.mesh);});this.bots=[];for(const m of this.remotes.values()){this.group.remove(m);this.disposeGroup(m);}this.remotes.clear();this.remoteData=[];this.updateGateColors();}
 
-  spawn(notify=true) {
+  spawn(notify=true,launch=false) {
     if(notify&&this.crashCooldown>0)return;
     this.vapor.reset();
-    const {position,direction}=spawnPoint(this.terrain.route,this.progress);
+    const {position,direction}=launch?spawnPoint(this.terrain.route,0):recoveryPoint(this.terrain.route,this.progress);
     const reserve=this.aircraft.stamina;
-    this.aircraft.reset(position,direction);this.crashCooldown=3;
+    this.aircraft.reset(position,direction);
+    this.aircraft.gForce=1;
+    this.aircraft.boosting=false;
+    this.crashCooldown=launch?0:3;
+    this.prev.copy(position);
+    this.camera.up.set(0,1,0);
+    this.camera.position.copy(position).addScaledVector(direction,-27).add(new THREE.Vector3(0,5.7,0));
+    this.camera.lookAt(position.clone().addScaledVector(direction,100));
+    this.motion.resetHistory();
+    this.updateGateColors();
     if(notify)this.aircraft.stamina=Math.min(reserve,45);
     if(notify){this.aircraft.crashes++;this.onRespawn?.();}
   }
@@ -299,6 +311,12 @@ export class FlightWorld {
     const now=performance.now(),dt=Math.min(0.05,(now-this.last)/1000);this.last=now;this.time+=dt;this.frame++;
     this.water.material.uniforms.time.value=this.time;this.sky.material.uniforms.time.value=this.time;
     this.ground.material.userData.cloudTime.value=this.time;
+    const wetness=this.ground.material.userData.wetness.value;
+    this.jet.userData.wetness.value=wetness;
+    for(const bot of this.bots)bot.mesh.userData.wetness.value=wetness;
+    for(const mesh of this.remotes.values())mesh.userData.wetness.value=wetness;
+    if(!this.paused)this.motion.uniforms.rainTime.value=this.time;
+    this.motion.uniforms.rainDirection.value.x=.12+.18*Math.sin(this.time*.8)+this.camera.matrixWorld.elements[1]*.6;
     let snapshot:RaceSnapshot|null=null;
     if(this.mode!=='race') {
       this.jet.position.copy(this.menuOrigin);this.jet.position.y+=Math.sin(this.time*0.65)*1.1;
@@ -320,7 +338,7 @@ export class FlightWorld {
         const steps=3;
         for(let i=0;i<steps;i++)this.aircraft.step(dt/steps,input,this.settings.assist,this.settings.weather==='windy'?Math.sin(this.time*0.19)*16:0);
         this.crashCooldown-=dt;
-        const p=this.aircraft.position,ground=Math.max(3,this.terrain.sample(p.x,p.z));
+        const p=this.aircraft.position,ground=Math.max(3,elevation(this.ground.heights,p.x,p.z));
         if((this.settings.collisions&&p.y<ground+5&&this.crashCooldown<=0)||Math.abs(p.x)>7200||Math.abs(p.z)>7200||p.y>12000||p.y<-100) {this.spawn();this.onCrash?.();}
         else if(crossedGate(this.prev,p,this.terrain.gates[this.progress%20],this.terrain.gateDirections[this.progress%20])) {
           this.progress++;this.gatePassedAt=timeNow;this.onGate?.();this.updateGateColors();
@@ -432,4 +450,3 @@ export class FlightWorld {
     for(const m of materials){const mat=m as THREE.MeshStandardMaterial;if(mat.map)mat.map.dispose();m.dispose();}
   }
 }
-

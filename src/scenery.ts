@@ -44,16 +44,20 @@ export async function loadScenery(course:Course){
 function rockMaterial(course:Course,library:Awaited<ReturnType<typeof loadSurfaces>>,land:T.MeshStandardMaterial){
   const mat=new T.MeshStandardMaterial({roughness:.89,metalness:0,side:T.DoubleSide});
   const dry=course.biome==='desert';
-  const tint=dry?new T.Vector3(.72,.41,.28):course.biome==='volcanic'?new T.Vector3(.82,.96,1.14):
-    course.biome==='island'?new T.Vector3(1.28,1.48,1.62):new T.Vector3(.77,1.,1.22);
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{
       stoneColor:{value:library.layers[0].color},stoneDetail:{value:library.layers[0].detail},
       mossColor:{value:library.layers[4].color},horizon:{value:land.userData.shade},
-      stoneTint:{value:tint},strata:{value:dry?.18:.055},
+      wetness:land.userData.wetness,
+      cloudTime:land.userData.cloudTime,coverage:land.userData.coverage,
+      cloudDetail:{value:library.layers[5].detail},
+      stoneTint:land.userData.stoneTint,strata:{value:dry?.14:.035},
       moss:{value:course.biome==='forest'||course.biome==='coastal'?1:0}
     });
-    shader.vertexShader='varying vec3 rockPos,rockNormal; varying float burial;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=`
+      varying vec3 rockPos,rockNormal;
+      varying float burial;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       rockPos=(instanceMatrix*vec4(position,1.)).xyz;
       rockNormal=normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),
@@ -63,32 +67,37 @@ function rockMaterial(course:Course,library:Awaited<ReturnType<typeof loadSurfac
     shader.fragmentShader=`
       varying vec3 rockPos,rockNormal;
       varying float burial;
-      uniform sampler2D stoneColor,stoneDetail,mossColor,horizon;
+      uniform sampler2D stoneColor,stoneDetail,mossColor,horizon,cloudDetail;
       uniform vec3 stoneTint;
-      uniform float strata,moss;
+      uniform float strata,moss,wetness,cloudTime,coverage;
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 axis=normalize(rockNormal);
       vec3 weight=pow(abs(axis),vec3(4.));
       weight/=max(.001,dot(weight,vec3(1.)));
-      vec3 p=rockPos/33.;
+      vec3 p=rockPos/26.;
       vec4 a=texture2D(stoneColor,p.zy),b=texture2D(stoneColor,p.xz),c=texture2D(stoneColor,p.xy);
       vec4 stone=a*weight.x+b*weight.y+c*weight.z;
       vec4 x=texture2D(stoneDetail,p.zy),y=texture2D(stoneDetail,p.xz),z=texture2D(stoneDetail,p.xy);
       float band=rockPos.y+rockPos.x*.014+rockPos.z*.023+stone.a*6.;
-      float bands=1.+strata*(sin(band*.105)+.48*sin(band*.233)+.28*sin(band*.46));
-      float wet=1.-smoothstep(2.,27.,rockPos.y);
-      vec3 color=stone.rgb*stoneTint*bands;
+      float bands=1.+strata*(sin(band*.14)+.34*sin(band*.29)+.22*sin(band*.6));
+      float wet=max(wetness,1.-smoothstep(2.,27.,rockPos.y));
+      vec4 fractured=texture2D(stoneDetail,rockPos.zy/7.6)*weight.x+
+                     texture2D(stoneDetail,rockPos.xz/7.6)*weight.y+
+                     texture2D(stoneDetail,rockPos.xy/7.6)*weight.z;
+      vec3 color=stone.rgb*stoneTint*bands*(.8+.36*fractured.a);
       color=mix(color,texture2D(mossColor,p.xz*2.7).rgb,moss*smoothstep(.55,.95,axis.y)*.6);
-      diffuseColor.rgb*=color*(1.-.32*wet)*(.69+.31*smoothstep(-.34,.32,burial));
+      diffuseColor.rgb*=color*(1.-.28*wet)*(.91+.09*smoothstep(-.28,.32,burial));
     `).replace('#include <roughnessmap_fragment>',`
-      float roughnessFactor=clamp(dot(vec3(x.b,y.b,z.b),weight)*.8+.17-wet*.33,.28,.99);
+      float roughnessFactor=clamp(dot(vec3(x.b,y.b,z.b),weight)*.37+.62-wet*.49,.24,.99);
     `).replace('#include <normal_fragment_maps>',`
       vec3 slope=vec3(0.,x.g-.5,x.r-.5)*weight.x+vec3(y.r-.5,0.,y.g-.5)*weight.y+vec3(z.rg-.5,0.)*weight.z;
       normal=normalize(normal+mat3(viewMatrix)*(slope-axis*dot(slope,axis))*1.65);
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
       float light=texture2D(horizon,(rockPos.xz/15000.+.5)*960./961.+.5/961.).a;
+      float cloud=texture2D(cloudDetail,rockPos.xz/2600.+cloudTime*.004).a;
+      light*=1.-coverage*.5*smoothstep(.43,.87,cloud);
       reflectedLight.directDiffuse*=light;
       reflectedLight.directSpecular*=light;
       reflectedLight.indirectDiffuse*=stone.a;
@@ -182,15 +191,11 @@ const transform=new T.Object3D();
 const rotation=new T.Quaternion();
 const normal=new T.Vector3();
 function pose(p:Placement){
-  const stone=p.kind==='rock'||p.kind==='cliff';
+  const stone=p.kind==='rock';
   const h=stone?p.y-p.height*.28:p.y-.24;
   transform.position.set(p.x,h,p.z);
   transform.scale.set(p.width,p.height,p.depth);
   transform.rotation.set(0,p.angle,0);
-  if(p.kind==='cliff'){
-    transform.rotation.z=(p.variant-1)*.34;
-    transform.rotation.x=.18*Math.min(1,Math.hypot(p.slopeX,p.slopeZ));
-  }
   if(p.kind==='rock'||p.kind==='fallen'){
     normal.set(-p.slopeX,1,-p.slopeZ).normalize();
     transform.quaternion.premultiply(rotation.setFromUnitVectors(up,normal));
@@ -217,13 +222,13 @@ interface Entry {
 // constructed or uploaded when a tree or a boulder changes representation.
 export function scenery(course:Course,data:TerrainData,heights:Float32Array,
   land:T.MeshStandardMaterial,surfaces:Awaited<ReturnType<typeof loadSurfaces>>,
-  library:Awaited<ReturnType<typeof loadScenery>>){
+  library:Awaited<ReturnType<typeof loadScenery>>,groundAt:(x:number,z:number)=>number){
   const group=new T.Group();
   const safe=corridor(data);
   const stone=rockMaterial(course,surfaces,land);
   const monument=rockMaterial(course,surfaces,land);
   const cliff=library.stones[14].clone();
-  const leaves=foliageMaterial(library.atlas,library.bark,library.barkDetail,land.userData.cloudTime);
+  const leaves=foliageMaterial(library.atlas,library.bark,library.barkDetail,land);
   const fern=new T.MeshStandardMaterial({map:library.fernMap,side:T.DoubleSide,roughness:.92});
   for(const mat of [stone,leaves,fern])crossfade(mat);
   const shadow=contactPass(land);
@@ -241,13 +246,12 @@ export function scenery(course:Course,data:TerrainData,heights:Float32Array,
   const sun=land.userData.lightDirection as T.Vector3;
   function createBatch(p:Placement){
     const {kind,variant}=p;
-    const isStone=kind==='rock'||kind==='cliff';
-    const cliff=kind==='cliff';
-    const index=cliff?14:variant*2;
+    const isStone=kind==='rock';
+    const index=variant*2;
     const mat=isStone?stone:kind==='fern'?fern:leaves;
     const fine=isStone?library.stones[index]:kind==='fern'?library.fern!:plant(kind,true,variant);
     const coarse=isStone?library.stones[index+1]:kind==='fern'?fine:plant(kind,false,variant);
-    const capacity=cliff?8192:kind==='rock'?4096:kind==='grass'||kind==='fern'?2048:kind==='shrub'?4096:24576;
+    const capacity=kind==='rock'?4096:kind==='grass'||kind==='fern'?2048:kind==='shrub'?4096:24576;
     const near=new T.InstancedMesh(fine,mat,Math.min(capacity,2048)),far=new T.InstancedMesh(coarse===fine?fine.clone():coarse,mat,capacity);
     for(const mesh of [near,far]){
       mesh.name=isStone?'rock':kind==='grass'||kind==='fern'||kind==='shrub'?kind:'trees';
@@ -256,8 +260,8 @@ export function scenery(course:Course,data:TerrainData,heights:Float32Array,
       mesh.count=0;
       group.add(mesh);
     }
-    const limit=cliff?4800:kind==='rock'?1650:kind==='grass'?260:kind==='fern'?140:kind==='shrub'?840:kind==='fallen'?480:3700;
-    const detail=cliff?390:kind==='rock'?185:kind==='grass'?66:kind==='fern'?220:kind==='shrub'?160:kind==='palm'?450:160;
+    const limit=kind==='rock'?1650:kind==='grass'?260:kind==='fern'?140:kind==='shrub'?840:kind==='fallen'?480:3700;
+    const detail=kind==='rock'?185:kind==='grass'?66:kind==='fern'?220:kind==='shrub'?160:kind==='palm'?450:160;
     for(const mesh of [near,far]){
       const band=new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*2),2);
       for(let i=0;i<band.count;i++)band.setXY(i,mesh===near?-detail:detail,limit);
@@ -269,7 +273,7 @@ export function scenery(course:Course,data:TerrainData,heights:Float32Array,
     const list=populate(course,data,heights,safe,key%tiles,Math.floor(key/tiles),tiles);
     const entries:Entry[]=[];
     for(const p of list){
-      const id=p.kind+':'+(p.kind==='cliff'?0:p.variant);
+      const id=p.kind+':'+p.variant;
       let batch=batches.get(id);
       if(!batch){
         batch=createBatch(p);
@@ -348,6 +352,10 @@ export function scenery(course:Course,data:TerrainData,heights:Float32Array,
           sphere.radius=e.scale+80;
           if(!frustum.intersectsSphere(sphere))continue;
         }
+        const base=groundAt(e.pos.x,e.pos.z);
+        const anchor=e.matrix.elements[13]-e.pos.y;
+        e.matrix.elements[13]=base+anchor;
+        e.pos.y=base;
         if(distance<(detail*1.18+35)**2)submit(near,e);
         if(distance>Math.max(0,detail*.82-35)**2)submit(far,e);
         if(distance<850**2&&contacts.count<contacts.instanceMatrix.count){

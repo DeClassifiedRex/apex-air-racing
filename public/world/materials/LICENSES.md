@@ -30,3 +30,6 @@ The canopy atlas combines projected views of the pine and fir models with origin
 | fern_02 | [fern_02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers |
 | pine_tree_01 | [pine_tree_01](https://polyhaven.com/a/pine_tree_01) | Rob Tuytel, Rico Cilliers |
 | fir_tree_01 | [fir_tree_01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel, Rico Cilliers |
+| airframe | [blue_metal_plate](https://polyhaven.com/a/blue_metal_plate) | Rob Tuytel |
+
+The aircraft texture uses a cropped 2K scan of painted metal, reduced to 512 px. Red and green hold the tangent normal, blue holds roughness and alpha holds relative paint luminance. The individual aircraft colors and markings are supplied by the game's own atlas.
