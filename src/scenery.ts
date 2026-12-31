@@ -88,7 +88,7 @@ function rockMaterial(course:Course,library:Awaited<ReturnType<typeof loadSurfac
       normal=normalize(normal+mat3(viewMatrix)*(slope-axis*dot(slope,axis))*1.65);
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
-      float light=texture2D(horizon,(rockPos.xz/15000.+.5)*480./481.+.5/481.).a;
+      float light=texture2D(horizon,(rockPos.xz/15000.+.5)*960./961.+.5/961.).a;
       reflectedLight.directDiffuse*=light;
       reflectedLight.directSpecular*=light;
       reflectedLight.indirectDiffuse*=stone.a;

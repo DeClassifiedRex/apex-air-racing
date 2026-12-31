@@ -243,7 +243,7 @@ export class FlightWorld {
     const delta=Math.abs(this.lightMinute-minutes);
     if(!this.shadowKey||this.lightWeather!==settings.weather||Math.min(delta,1440-delta)>=5){
       this.updateReflections();
-      updateTerrainShadows(this.terrain,this.ground.material.userData.shade,state.lightDirection);
+      updateTerrainShadows(this.ground.heights,this.ground.material.userData.shade,state.lightDirection);
       this.shadowKey=this.course.id;
       this.lightWeather=settings.weather;
       this.lightMinute=minutes;
@@ -393,7 +393,7 @@ export class FlightWorld {
       heat.heat.value=this.aircraft.boosting?1:this.aircraft.throttle*.55;
       heat.heatTime.value=this.visualTime;
     }
-    this.ground.root.userData.update(this.camera,this.mode==='race'?this.aircraft.velocity:undefined,this.progress);
+    this.ground.root.userData.update(this.camera,this.mode==='race'?this.aircraft.velocity:undefined,this.progress,this.jet.position);
     this.draw(dt);
     return snapshot;
   }

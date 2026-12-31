@@ -1,10 +1,12 @@
-// Run with node scripts/terrain-review.mjs before|after [course ...].
+// Run with node scripts/terrain-review.mjs before|after [--surface] [course ...].
 // Isolated inspection cameras, using the same renderer, passes and assets as the game.
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const [tag='after', ...maps]=process.argv.slice(2);
+const [tag='after', ...options]=process.argv.slice(2);
+const surfaceOnly=options.includes('--surface');
+const maps=options.filter(option=>option!=='--surface');
 if(!/^[a-z0-9-]+$/.test(tag)) throw Error('Invalid output name');
 const dir='test-results/terrain/'+tag;
 mkdirSync(dir,{recursive:true});
@@ -21,10 +23,11 @@ try {
   await page.exposeFunction('video',(name,uri)=>writeFileSync(dir+'/'+name+'.webm',Buffer.from(uri.split(',')[1],'base64')));
   await page.route('**/inspection',route=>route.fulfill({contentType:'text/html',body:'<canvas></canvas>'}));
   await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/inspection');
-  const report=await page.evaluate(async maps=>{
+  const report=await page.evaluate(async ({maps,surfaceOnly})=>{
     const {FlightWorld}=await import('/src/scene.ts');
     const {COURSES,DEFAULT_SETTINGS}=await import('/src/data.ts');
     const {EMPTY_INPUT}=await import('/src/physics.ts');
+    const {elevation}=await import('/src/relief.ts');
     const canvas=document.querySelector('canvas');
     const world=await FlightWorld.create(canvas);
     const v=(...a)=>world.camera.position.clone().set(...a);
@@ -172,44 +175,70 @@ try {
       await shot(id+'-race',origin,direction);
       stats.profile=await measure();
       stats.instances={...world.ground.root.userData.stats};
-      if(id==='alpine'&&world.ground.objects)stats.breakdown=await breakdown();
+      if(!surfaceOnly&&id==='alpine'&&world.ground.objects)stats.breakdown=await breakdown();
       const p=route.getPointAt(.08);
       const dir=route.getTangentAt(.08).setY(-.35).normalize();
       world.jet.visible=false;
       let site,score=-1e9,cliff,steep=-1;
+      const sun=world.sky.material.uniforms.sunDir.value;
+      const height=(x,z)=>world.ground.heights?elevation(world.ground.heights,x,z):sample(x,z);
       for(let i=0;i<240;i++){
         const a=route.getPointAt(i/240);
         for(const offset of [-720,720,-2150,2150,-3700,3700]){
           const n=route.getTangentAt(i/240).cross(v(0,1,0)).normalize();
           const b=a.clone().addScaledVector(n,offset);
           const {x,z}=b;
-          const h=sample(x,z);
+          const h=height(x,z);
           if(h<10||Math.max(Math.abs(x),Math.abs(z))>6500)continue;
-          const dx=sample(x+15,z)-sample(x-15,z),dz=sample(x,z+15)-sample(x,z-15);
+          const dx=height(x+15,z)-height(x-15,z),dz=height(x,z+15)-height(x,z-15);
           const slope=Math.hypot(dx,dz)/30;
           const rank=-Math.abs(h-course.terrain*.26)-slope*400+40*Math.sin(i)-Math.abs(offset)*.05;
           if(rank>score){site=v(x,h,z);score=rank}
-          if(slope>steep){cliff={point:v(x,h,z),out:v(-dx,0,-dz).normalize()};steep=slope}
+          const out=v(-dx,0,-dz).normalize();
+          const visible=slope*(1+Math.max(0,out.dot(sun))*3);
+          if(visible>steep){cliff={point:v(x,h,z),out};steep=visible}
         }
+      }
+      // Keep the inspection camera off tree trunks and away from tower footprints.
+      if(id==='metro')site=v(-1260,height(-1260,-1650),-1650);
+      if(id==='pacific')site=v(2300,height(2300,215),215);
+      if(id==='midnight'){
+        site.x+=10;
+        site.z+=8;
+        site.y=height(site.x,site.z);
       }
       stats.site=site;
       const eye=site.clone();
       const forward=dir.clone().setY(-.3);
-      for(const h of [5,25,100,500,1000]){
+      if(id==='pacific')forward.set(-1,-.42,.15);
+      for(const h of surfaceOnly?[5,100,1000]:[5,25,100,500,1000]){
         eye.y=site.y+h;
         await shot(id+'-'+h,eye,h>=500?dir.clone().setY(-.8):forward);
-        if(h===5&&id==='fjord'&&world.ground.objects){
+        if(!surfaceOnly&&h===5&&id==='fjord'&&world.ground.objects){
           stats.closeInstances={...world.ground.root.userData.stats};
           stats.closeBreakdown=await breakdown();
         }
       }
       const face=cliff.point.clone().addScaledVector(cliff.out,85);
+      face.y=Math.max(face.y,height(face.x,face.z)+12);
       await shot(id+'-face',face,cliff.out.clone().negate().setY(.15));
       if(id==='fjord'||id==='alpine'||id==='pacific'){
         await shot(id+'-canopy',site.clone().add(v(0,65,0)),v(0,-1,.001));
       }
       await shot(id+'-aerial',p.clone().add(v(0,1200,0)),dir.clone().setY(-.7));
-      const sun=world.sky.material.uniforms.sunDir.value;
+      if(id==='alpine'){
+        // Exercise the displaced depth shader within the aircraft light's
+        // range with the existing game camera and the existing jet model.
+        world.jet.visible=true;
+        world.jet.position.copy(site).add(v(0,18,0));
+        world.sun.target.position.copy(world.jet.position);
+        world.sun.position.copy(world.jet.position).addScaledVector(sun,32);
+        world.ground.root.userData.update(camera,undefined,0,world.jet.position);
+        world.draw(1/60);
+        if(gl.isContextLost())throw Error('Context lost during near shadow test');
+        world.jet.visible=false;
+      }
+      if(surfaceOnly)continue;
       await shot(id+'-sun',site.clone().add(v(0,185,0)),sun.clone().setY(-.2));
       await shot(id+'-shade',site.clone().add(v(0,185,0)),sun.clone().negate().setY(-.2));
       for(const time of [360,1050,0]){
@@ -225,7 +254,7 @@ try {
       }
     }
     return report;
-  },maps);
+  },{maps,surfaceOnly});
   writeFileSync(dir+'/profile.json',JSON.stringify(report,null,2));
   console.log(report.gpu,report.timer,Object.keys(report.worlds));
 }finally{

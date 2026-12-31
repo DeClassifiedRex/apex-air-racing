@@ -9,6 +9,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "tsx --test tests/*.test.ts",
     "bake": "tsx scripts/bake.ts",
+    "bake:relief": "tsx scripts/terrain-relief.ts",
     "validate:world": "tsx scripts/validate.ts",
     "validate:flight": "tsx scripts/flight-check.ts",
     "review": "node scripts/review.mjs",

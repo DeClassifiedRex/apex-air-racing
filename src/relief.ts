@@ -1,22 +1,24 @@
 import * as T from 'three';
-import { GRID, WORLD_SIZE, type TerrainData } from './terrain';
+import { GRID, WORLD_SIZE } from './terrain';
 
 export const side = GRID*4+1;
+export const surfaceSize = GRID*2+1;
 const spacing = WORLD_SIZE/(side-1);
 const tiles = 24;
 const cells = (side-1)/tiles;
 const span = WORLD_SIZE/tiles;
-const steps = [.5,1,2,4,8,16];
+const steps = [.25,.5,1,2,4,8,16];
 
 export function decodeRelief(buffer:ArrayBuffer) {
-  const delta = new Int16Array(buffer);
-  if(delta.length!==side*side) throw Error('Invalid relief layer');
+  const bytes=side*side*2;
+  if(buffer.byteLength!==bytes+surfaceSize**2*3) throw Error('Invalid relief layer');
+  const delta = new Int16Array(buffer,0,side*side);
   const heights = new Float32Array(delta.length);
   for(let i=0;i<delta.length;i+=side){
     let h=0;
     for(let j=i;j<i+side;j++) heights[j]=(h+=delta[j])*.1;
   }
-  return heights;
+  return {heights,surface:new Uint8Array(buffer,bytes)};
 }
 
 export async function loadRelief(id:string) {
@@ -51,10 +53,23 @@ export const reliefVertex = `
     return normalize(vec3(elevationAt(p-x)-elevationAt(p+x),15.625*float(stride),
                           elevationAt(p-z)-elevationAt(p+z)));
   }
+  float halfHeight(ivec2 halfGrid){
+    ivec2 start=halfGrid/2;
+    ivec2 cell=halfGrid%2;
+    ivec2 end=start+cell;
+    if(cell.x+cell.y==2){start.y++;end.y--;}
+    float h=.5*(elevationAt(start)+elevationAt(end));
+    if(cell.x+cell.y>0){
+      float detail=textureLod(stoneDetail,vec2(halfGrid)*3.90625/24.,3.).a-.5;
+      h+=detail*.85*smoothstep(8.,32.,h);
+    }
+    return h;
+  }
 `;
 export const displacement = `
   land=(instanceMatrix*vec4(position,1.)).xyz;
-  ivec2 halfGrid=ivec2(round((land.xz+7500.)/3.90625));
+  ivec2 quarterGrid=ivec2(round((land.xz+7500.)/1.953125));
+  ivec2 halfGrid=quarterGrid/2;
   ivec2 p=halfGrid/2;
   int stride=max(1,int(refinement.x));
   vec2 uv=position.xz/625.;
@@ -72,35 +87,49 @@ export const displacement = `
     ivec2 end=p+subcell;
     if(subcell.x+subcell.y==2){start.y++;end.y--;}
     land.y=.5*(elevationAt(start)+elevationAt(end));
-    float detail=textureLod(stoneDetail,land.xz/24.,3.).a-.5;
-    float amount=.85*smoothstep(8.,32.,land.y)*(1.-blend);
-    if(subcell.x+subcell.y>0)land.y+=detail*amount;
+    land.y=mix(halfHeight(halfGrid),land.y,blend);
+    if(refinement.x<.5){
+      ivec2 quarter=quarterGrid%2;
+      ivec2 a=halfGrid,b=halfGrid+quarter;
+      if(quarter.x+quarter.y==2){a.y++;b.y--;}
+      land.y=.5*(halfHeight(a)+halfHeight(b));
+      if(quarter.x+quarter.y>0){
+        float grain=textureLod(stoneDetail,vec2(quarterGrid)*1.953125/11.,2.).a-.5;
+        land.y+=grain*.36*smoothstep(8.,32.,land.y)*(1.-blend);
+      }
+    }
   }
   transformed.y=land.y;
   landNormal=gradientAt(p,stride);
   if(blend>0.&&refinement.x>=1.) landNormal=normalize(mix(landNormal,gradientAt(p,stride*2),blend));
-  vNormal=normalize(normalMatrix*landNormal);
-  landMasks=texture2D(survey,(land.xz/15000.+.5)*480./481.+.5/481.).rgb;
+  landMasks=texture2D(survey,(land.xz/15000.+.5)*960./961.+.5/961.).rgb;
 `;
 
-export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.MeshStandardMaterial) {
+export function reliefMesh({heights,surface}:ReturnType<typeof decodeRelief>,material:T.MeshStandardMaterial) {
   const root=new T.Group();
   const map=new T.DataTexture(heights,side,side,T.RedFormat,T.FloatType);
   map.needsUpdate=true;
-  const bytes=new Uint8Array((GRID+1)**2*4);
-  for(let i=0;i<data.moisture.length;i++){
-    bytes[4*i]=data.moisture[i];
-    bytes[4*i+1]=data.curvature[i];
-    bytes[4*i+2]=data.masks[2*i];
+  const bytes=new Uint8Array(surfaceSize**2*4);
+  for(let i=0;i<surfaceSize**2;i++){
+    bytes[4*i]=surface[3*i];
+    bytes[4*i+1]=surface[3*i+1];
+    bytes[4*i+2]=surface[3*i+2];
     bytes[4*i+3]=255;
   }
-  const survey=new T.DataTexture(bytes,GRID+1,GRID+1);
+  const survey=new T.DataTexture(bytes,surfaceSize,surfaceSize);
   survey.minFilter=survey.magFilter=T.LinearFilter;
   survey.needsUpdate=true;
   material.userData.elevationMap={value:map};
   material.userData.survey={value:survey};
   material.userData.shade=survey;
   const count=tiles*tiles;
+  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+  depth.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{elevationMap:material.userData.elevationMap,
+      survey:material.userData.survey,stoneDetail:material.userData.stoneDetail});
+    shader.vertexShader=reliefVertex+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n'+displacement);
+  };
   const patches=Array.from({length:count},(_,i)=>{
     const x=i%tiles,z=Math.floor(i/tiles);
     let min=Infinity,max=-Infinity,error=0;
@@ -110,6 +139,7 @@ export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.Mesh
       min=Math.min(min,h);
       max=Math.max(max,h);
       if(a>0&&a<cells)error=Math.max(error,Math.abs(h-(heights[k-4]+heights[k+4])*.5));
+      if(b>0&&b<cells)error=Math.max(error,Math.abs(h-(heights[k-4*side]+heights[k+4*side])*.5));
     }
     return {x:x*span-7500,z:z*span-7500,min,max,error,level:0,morph:0};
   });
@@ -123,6 +153,8 @@ export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.Mesh
     geo.setAttribute('refinement',refinement);
     const mesh=new T.InstancedMesh(geo,material,count);
     mesh.frustumCulled=false;
+    mesh.castShadow=true;
+    mesh.customDepthMaterial=depth;
     mesh.receiveShadow=true;
     root.add(mesh);
     return {mesh,edges,refinement};
@@ -132,8 +164,11 @@ export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.Mesh
   const frustum=new T.Frustum();
   const projection=new T.Matrix4();
   const bounds=new T.Box3();
-  const update=(camera:T.PerspectiveCamera,velocity?:T.Vector3)=>{
+  const update=(camera:T.PerspectiveCamera,velocity?:T.Vector3,aircraft?:T.Vector3)=>{
     const eye=camera.position;
+    // The full landscape casts through the horizon sweep. The aircraft light
+    // covers just 26 m, so only submit near tiles to that extra depth pass.
+    const castsNear=aircraft!==undefined&&aircraft.y-elevation(heights,aircraft.x,aircraft.z)<65;
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const scale=1/Math.tan(camera.fov*Math.PI/360);
     for(const p of patches){
@@ -142,9 +177,10 @@ export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.Mesh
       const dy=Math.max(0,p.min-eye.y,eye.y-p.max);
       const ahead=velocity?Math.max(0,(p.x+span/2-eye.x)*velocity.x+(p.z+span/2-eye.z)*velocity.z):0;
       const distance=Math.sqrt(dx*dx+dz*dz+dy*dy)-Math.min(170,ahead/4600);
-      const error=Math.min(1.65,.91+p.error/80);
-      const lod=distance<460?T.MathUtils.smoothstep(distance,125,460):
-        1+Math.log2(Math.max(1,distance/(1050*error*scale)));
+      const error=Math.min(1.85,1.03+p.error/64);
+      const lod=distance<140?T.MathUtils.smoothstep(distance,30,140):
+        distance<460?1+T.MathUtils.smoothstep(distance,140,460):
+        2+Math.log2(Math.max(1,distance/(1050*error*scale)));
       p.level=Math.min(steps.length-1,Math.floor(lod));
       p.morph=p.level===steps.length-1?0:T.MathUtils.smoothstep(lod-p.level,.45,1);
     }
@@ -178,10 +214,11 @@ export function reliefMesh(data:TerrainData,heights:Float32Array,material:T.Mesh
         i%tiles!==tiles-1?edge(index(i,1)):0,i<count-tiles?edge(index(i,tiles)):0);
     }
     for(const b of batches){
+      b.mesh.castShadow=castsNear&&b!==batches[batches.length-1];
       b.mesh.instanceMatrix.needsUpdate=true;
       b.edges.needsUpdate=b.refinement.needsUpdate=true;
     }
   };
-  root.userData.dispose=()=>{map.dispose();survey.dispose()};
+  root.userData.dispose=()=>{map.dispose();survey.dispose();depth.dispose()};
   return {root,update};
 }
