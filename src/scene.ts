@@ -8,6 +8,9 @@ import { makeVapor } from './vapor';
 import { loadTerrain, updateTerrainShadows, WORLD_SIZE, type TerrainData } from './terrain';
 import { spawnPoint, routeInfo } from './routes';
 import { landscapeMesh } from './landscape';
+import { loadRelief } from './relief';
+import { loadSurfaces } from './terrain-material';
+import { loadScenery } from './scenery';
 import { AtmospherePass } from './atmosphere';
 import { Ocean } from './ocean';
 import { atmosphere, worldMinutes } from './environment';
@@ -143,19 +146,19 @@ export class FlightWorld {
   resize(){this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.renderer.setSize(innerWidth,innerHeight);this.composer.setPixelRatio(this.renderer.getPixelRatio());this.composer.setSize(innerWidth,innerHeight);}
   async loadCourse(course:Course) {
     const version=++this.loadVersion;
-    const terrain=await loadTerrain(course);
-    if(version!==this.loadVersion)return;
+    const [terrain,relief,surfaces,library]=await Promise.all([loadTerrain(course),loadRelief(course.id),loadSurfaces(course),loadScenery(course)]);
+    if(version!==this.loadVersion){surfaces.dispose();library.dispose();return;}
     this.routePreview=routeInfo(course);
     this.disposeGroup(this.group);this.group.clear();this.remotes.clear();this.course=course;
     this.terrain=terrain;
-    this.ground=landscapeMesh(course,this.terrain);
+    this.ground=landscapeMesh(course,this.terrain,relief,surfaces,library);
     this.group.add(this.ground.root);
     this.shadowKey='';
     this.scene.fog=new THREE.FogExp2(course.fog,0.000115);
     const sunDir=new THREE.Vector3(-0.7,course.sun,-0.6).normalize();
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(42000,28,20),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{mirrorView:{value:0},solar:{value:sunDir.clone()},lunar:{value:sunDir.clone()},sunDir:{value:sunDir},night:{value:0},sunlight:{value:new THREE.Color()},skyColor:{value:new THREE.Color(course.sky)},hazeColor:{value:new THREE.Color(course.fog)},time:{value:0},cloudCover:{value:0.65},cloudSteps:{value:12}},vertexShader:skyVertex,fragmentShader:skyFragment}));
     this.sky.frustumCulled=false;this.group.add(this.sky);
-    const structures=landmarks(course,terrain,this.sky.material.uniforms.night);
+    const structures=landmarks(course,terrain,this.sky.material.uniforms.night,this.ground.objects);
     this.group.add(structures);
     this.ground.root.userData.structures=structures;
     this.air.setCourse(terrain,this.sky.material.uniforms);
@@ -213,6 +216,7 @@ export class FlightWorld {
     const sky=this.sky.material.uniforms;
     sky.cloudSteps.value=this.cloudSteps;
     sky.sunDir.value.copy(state.lightDirection);
+    this.ground.material.userData.lightDirection.copy(state.lightDirection);
     sky.solar.value.copy(state.direction);
     sky.lunar.value.copy(state.moon);
     sky.night.value=state.night;
@@ -389,11 +393,12 @@ export class FlightWorld {
       heat.heat.value=this.aircraft.boosting?1:this.aircraft.throttle*.55;
       heat.heatTime.value=this.visualTime;
     }
-    this.ground.root.userData.update(this.camera);
+    this.ground.root.userData.update(this.camera,this.mode==='race'?this.aircraft.velocity:undefined,this.progress);
     this.draw(dt);
     return snapshot;
   }
   draw(dt:number) {
+    this.ground.objects.shadow.draw(this.renderer);
     if(this.mode==='race'&&!this.paused)this.ocean.disturb(this.jet.position,this.aircraft.speed,this.time,dt);
     if(this.mode==='race'&&!this.paused)this.air.disturb(this.jet.position,dt);
     this.sky.material.uniforms.mirrorView.value=1;
