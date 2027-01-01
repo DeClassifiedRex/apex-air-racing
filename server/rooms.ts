@@ -48,6 +48,7 @@ export function validateSettings(value:unknown):RaceSettings {
     map:COURSES.some(c=>c.id===v.map)?String(v.map):'alpine',
     laps:Number.isInteger(v.laps)&&Number(v.laps)>=1&&Number(v.laps)<=10?Number(v.laps):3,
     bots:Number.isInteger(v.bots)&&Number(v.bots)>=0&&Number(v.bots)<=7?Number(v.bots):0,
+    botDifficulty:DEFAULT_SETTINGS.botDifficulty,
     weather:weatherOf(v.weather),
     time:timeOfDay(v.time),
     dynamicTime:v.dynamicTime===true,

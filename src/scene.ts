@@ -278,7 +278,7 @@ export class FlightWorld {
     const accents=[0xf5ba74,0xa3c8ed,0xe19ab1,0xe7ddb2];
     const count=online?0:Math.min(settings.bots,names.length);
     for(let i=0;i<count;i++){
-      const pilot=new Rival(this.terrain.route,this.aircraft.spec,i);
+      const pilot=new Rival(this.terrain.route,this.aircraft.spec,i,settings.botDifficulty);
       const mesh=makeJet(pilot.spec,accents[i%accents.length]);
       mesh.position.copy(pilot.position);
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),pilot.direction);

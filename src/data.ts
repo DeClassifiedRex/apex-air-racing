@@ -68,13 +68,17 @@ export type Weather=typeof WEATHER[number];
 export function weatherOf(value:unknown):Weather {
   return WEATHER.find(weather=>weather===value)??'clear';
 }
+export const AI_LEVELS=['Relaxed','Easy','Standard','Hard','Ace'] as const;
+export function difficultyOf(value:unknown){
+  return typeof value==='number'&&Number.isInteger(value)&&value>=1&&value<=AI_LEVELS.length?value:3;
+}
 export interface RaceSettings {
-  map:string; laps:number; bots:number; weather:Weather;
+  map:string; laps:number; bots:number; botDifficulty:number; weather:Weather;
   time:number; dynamicTime:boolean; cycleSpeed:number;
   assist:boolean; collisions:boolean; maxPlayers:number;
 }
 export const DEFAULT_SETTINGS: RaceSettings = {
-  map:'alpine', laps:3, bots:5, weather:'clear', time:1050, dynamicTime:false, cycleSpeed:1,
+  map:'alpine', laps:3, bots:5, botDifficulty:3, weather:'clear', time:1050, dynamicTime:false, cycleSpeed:1,
   assist:true, collisions:true, maxPlayers:8
 };
 export const jetById = (id:string) => JETS.find(j=>j.id===id) || JETS[0];

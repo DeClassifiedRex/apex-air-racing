@@ -71,6 +71,23 @@ test('recovery gives a clear run-up before every gate, including lap rollover',(
     assert.ok(spawnPoint(route,0).position.distanceTo(gates[0])<191);
   }
 });
+test('each difficulty step makes practice rivals faster on every circuit',()=>{
+  for(const course of COURSES){
+    const route=createRoute(course);
+    let previous=Infinity;
+    for(let level=1;level<=5;level++){
+      const rival=new Rival(route,JETS[0],0,level);
+      let ticks=0;
+      while(rival.progress<20&&ticks<4200){
+        rival.step(.05);
+        ticks++;
+      }
+      assert.equal(rival.progress,20,course.id);
+      assert.ok(ticks<previous,course.id+' difficulty '+level);
+      previous=ticks;
+    }
+  }
+});
 test('rivals race the chosen airframe at a faster pace and cross gates in order',()=>{
   for(const course of COURSES){
     const {route,gates,gateDirections}=generateTerrain(course);
