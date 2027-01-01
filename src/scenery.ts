@@ -50,7 +50,7 @@ function rockMaterial(course:Course,library:Awaited<ReturnType<typeof loadSurfac
       mossColor:{value:library.layers[4].color},horizon:{value:land.userData.shade},
       wetness:land.userData.wetness,
       cloudTime:land.userData.cloudTime,coverage:land.userData.coverage,
-      cloudDetail:{value:library.layers[5].detail},
+      cloudDetail:{value:library.landforms},
       stoneTint:land.userData.stoneTint,strata:{value:dry?.14:.035},
       moss:{value:course.biome==='forest'||course.biome==='coastal'?1:0}
     });
