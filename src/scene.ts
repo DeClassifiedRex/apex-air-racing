@@ -113,6 +113,7 @@ export class FlightWorld {
     world.composer.addPass(world.motion);
     await world.loadCourse(world.course);
     world.setJet('falcon');
+    await world.jet.userData.detailReady;
     world.camera.position.copy(world.menuOrigin).add(new THREE.Vector3(17,6,21));
     return world;
   }
@@ -266,6 +267,7 @@ export class FlightWorld {
   async startRace(settings:RaceSettings,jetId:string,name:string,startsAt=Date.now()+4000,online=false,playerId='') {
     if(this.course.id!==settings.map||this.mode==='race')await this.loadCourse(courseById(settings.map));
     this.settings={...settings};this.setJet(jetId);
+    await this.jet.userData.detailReady;
     this.mode='race';this.progress=0;this.finishedAt=0;this.lapTimes=[];this.lapStart=startsAt;this.startsAt=startsAt;
     this.online=online;this.playerId=playerId;this.playerName=name;this.paused=false;this.cameraMode=0;
     this.bots=[];this.remoteData=[];this.crashCooldown=0;

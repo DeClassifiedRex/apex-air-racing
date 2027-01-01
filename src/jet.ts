@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addFulcrum } from './fulcrum';
+import { fitDetails } from './jet-details';
 import { landingGear } from './gear';
 import { layouts, loft, wing, type Section, type Station } from './airframes';
 import { paintedSkin, panelCoordinates } from './aircraft-skin';
@@ -198,7 +199,7 @@ function engine(part:Part,x:number,y:number,z:number,r:number,rectangular:boolea
   return [turbine,nickel,heat,glow,titanium,liner];
 }
 
-export function makeJet(spec:JetSpec,accent=0xe7e9ed){
+export function makeJet(spec:JetSpec,accent=0xe7e9ed,withDetails=true){
   const root=new T.Group();
   root.name=spec.id;
   root.scale.setScalar(1.12);
@@ -216,7 +217,7 @@ export function makeJet(spec:JetSpec,accent=0xe7e9ed){
   const intake=metal(0x24272c,.84,.15);
   const glass=new T.MeshPhysicalMaterial({
     color:stealth?0x9a8060:0x596d79,roughness:.095,metalness:.06,ior:1.52,clearcoat:1,clearcoatRoughness:.064,
-    opacity:.61,transparent:true,depthWrite:false,side:T.FrontSide,envMapIntensity:1.65
+    opacity:.72,transparent:true,depthWrite:false,side:T.FrontSide,envMapIntensity:2.1
   });
   const motions:Motion[]=[];
   const detail=new T.Group(),mechanics=new T.Group();
@@ -385,13 +386,13 @@ export function makeJet(spec:JetSpec,accent=0xe7e9ed){
   }
   for(const side of [-1,1]){
     const last=outline.at(-1)!;
-    const light=part(new T.SphereGeometry(.066,12,8),new T.MeshBasicMaterial({color:side<0?0xff3019:0x34ff98}),
-      side*span*.5,.08,(last[1]+last[2])*.5);
+    const light=part(new T.SphereGeometry(.056,12,8),new T.MeshBasicMaterial({color:side<0?0xff3019:0x34ff98}),
+      side*(fulcrum?5.54:last[0]-.04),fulcrum?-.21:.08,fulcrum?3.93:(last[1]+last[2])*.5);
     light.name='navigation';
     (light.material as T.MeshBasicMaterial).color.multiplyScalar(3);
   }
-  const beacon=part(new T.SphereGeometry(.063,10,6),new T.MeshBasicMaterial({color:0xff5544}),0,.83,1.5);
-  const strobe=part(new T.SphereGeometry(.055,10,6),new T.MeshBasicMaterial({color:0xffffff}),0,.31,tail-.75);
+  const beacon=part(new T.SphereGeometry(.063,10,6),new T.MeshBasicMaterial({color:0xff5544}),0,.71,1.5);
+  const strobe=part(new T.SphereGeometry(.055,10,6),new T.MeshBasicMaterial({color:0xffffff}),0,.24,tail-.75);
   (beacon.material as T.MeshBasicMaterial).color.multiplyScalar(4);
   (strobe.material as T.MeshBasicMaterial).color.multiplyScalar(6);
   motions.push((_,__,time)=>{
@@ -400,6 +401,7 @@ export function makeJet(spec:JetSpec,accent=0xe7e9ed){
   });
   for(const mat of new Set(materials))batch(detail,mat);
   batch(detail,skin,true);
+  if(withDetails)root.userData.detailReady=fitDetails(detail,spec.id);
   const gear=landingGear(spec,trim);
   gear.group.visible=false;
   mechanics.add(gear.group);
