@@ -27,6 +27,24 @@ function similarity(a:T.Vector2[],b:T.Vector2[]){
   }
   return best;
 }
+function minimumSeparation(points:T.Vector3[]){
+  // The route repeats its first point at the end. Keep the original indices for the cyclic gap.
+  const size=points.length-1;
+  const order=Array.from({length:size},(_,i)=>i).sort((a,b)=>points[a].x-points[b].x);
+  let best=Infinity;
+  for(let i=0;i<size;i++){
+    const p=points[order[i]];
+    for(let j=i+1;j<size;j++){
+      const q=points[order[j]];
+      const dx=q.x-p.x;
+      // Every later point is at least this far away along x alone.
+      if(dx>=best)break;
+      const gap=Math.abs(order[j]-order[i]);
+      if(Math.min(gap,size-gap)>100)best=Math.min(best,Math.hypot(dx,q.z-p.z));
+    }
+  }
+  return best;
+}
 const shapeOnly=process.argv.includes("--shape");
 const routes=COURSES.map(course=>{
   const data=readTerrain(course,readFileSync('public/world/'+course.id+'.bin').buffer as ArrayBuffer);
@@ -35,7 +53,8 @@ const routes=COURSES.map(course=>{
   const stats=routeInfo(course);
   if(shapeOnly)return {details:{id:course.id,name:course.name,length:Math.round(stats.length),min:stats.min,max:stats.max},shape:unit(route.getSpacedPoints(count)),points:stats.points.map(p=>p.toArray())};
   const clearance=(p:T.Vector3)=>p.y-Math.max(3,sample(p.x,p.z));
-  let min=Infinity,gateMin=Infinity,turn=Infinity,grade=0,separation=Infinity;
+  const separation=minimumSeparation(points);
+  let min=Infinity,gateMin=Infinity,turn=Infinity,grade=0;
   for(let i=0;i<points.length-1;i++){
     const p=points[i],prev=points[(i+points.length-2)%(points.length-1)],next=points[i+1];
     const a=p.clone().sub(prev),b=next.clone().sub(p);
@@ -43,10 +62,6 @@ const routes=COURSES.map(course=>{
     turn=Math.min(turn,b.length()/a.angleTo(b));
     const side=new T.Vector3(-b.z,0,b.x).normalize();
     for(const distance of [-12,0,12])min=Math.min(min,clearance(p.clone().addScaledVector(side,distance)));
-    for(let j=i+1;j<points.length-1;j++){
-      const gap=Math.min(j-i,points.length-1-j+i);
-      if(gap>100)separation=Math.min(separation,Math.hypot(p.x-points[j].x,p.z-points[j].z));
-    }
   }
   for(const [i,p] of gates.entries()){
     const normal=gateDirections[i];
