@@ -53,11 +53,18 @@ export function makeVapor(scene:T.Scene) {
       elapsed=0;
     }
     mesh.visible=false;
-    for(const [i,sample] of history.entries()){
+    const duration=condensation>0?3:.67;
+    for(let i=0;i<count;i++){
+      const sample=history[i];
       sample.age+=dt;
-      const alpha=sample.strength*Math.max(0,1-sample.age/(condensation>0?3:.67));
-      if(alpha>0)mesh.visible=true;
-      for(const [j,point] of [sample.left,sample.right].entries()){
+      if(sample.strength>0&&sample.age<duration)mesh.visible=true;
+    }
+    if(!mesh.visible)return;
+    for(let i=0;i<count;i++){
+      const sample=history[i];
+      const alpha=sample.strength*Math.max(0,1-sample.age/duration);
+      for(let j=0;j<2;j++){
+        const point=j===0?sample.left:sample.right;
         center.copy(point).sub(camera.position).normalize();
         side.crossVectors(center,aircraft.velocity).normalize().multiplyScalar(.09+sample.age*.5);
         const n=i*4+j*2;
