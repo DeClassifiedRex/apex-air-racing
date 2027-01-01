@@ -9,8 +9,8 @@ const smooth = T.MathUtils.smoothstep;
 
 // Periodic height, tangent-space slope and microsurface roughness in one
 // mipmapped texture. The shader rotates and rescales it between projections.
-function surfaceTexture() {
-  const size=256, relief=new Float32Array(size*size);
+function generateSurfaceTexels(size:number) {
+  const relief=new Float32Array(size*size);
   const texels=new Uint8Array(size*size*4);
   for(let octave=0;octave<6;octave++){
     const period=4<<octave;
@@ -31,7 +31,15 @@ function surfaceTexture() {
     texels[4*i+2]=clamp(128+(relief[i]-1)*250,0,255);
     texels[4*i+3]=clamp(128+(relief[i]-1)*190+hash(x,y,46)*68-34,0,255);
   }
-  const texture=new T.DataTexture(texels,size,size);
+  return texels;
+}
+
+// Courses share the immutable detail pixels, but each material owns its texture.
+let surfaceTexels:Uint8Array | undefined;
+function surfaceTexture() {
+  const size=256;
+  surfaceTexels??=generateSurfaceTexels(size);
+  const texture=new T.DataTexture(surfaceTexels,size,size);
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.generateMipmaps=true;
   texture.minFilter=T.LinearMipmapLinearFilter;
