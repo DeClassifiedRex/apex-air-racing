@@ -63,7 +63,10 @@ In your final report, name the skills you used.
 - The server decides settings, readiness and lap progress. Never trust client claims or
   expose session tokens.
 - No secrets in the client, in commits or with a `VITE_` prefix.
-- Do not deploy to production or change Vercel or Redis settings without Abhiram's yes.
+- Abhiram has approved production releases for requested game changes. Start the Vercel
+  production deployment as soon as the game update is ready, unless he asks to hold it.
+  Deploy the exact tested commit and verify it at https://apex-air-racing.vercel.app.
+  Get separate approval for changes to Vercel or Redis settings.
 
 ## Done means
 

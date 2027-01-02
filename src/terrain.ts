@@ -78,7 +78,7 @@ export function loadTerrain(course:Course) {
   return pending;
 }
 
-// A full-resolution GPU height field is shared by the water and atmosphere.
+// The atmosphere samples the coarse survey. Water uses the visible relief.
 export function heightTexture(data:TerrainData) {
   const texture=new THREE.DataTexture(data.heights,GRID+1,GRID+1,THREE.RedFormat,THREE.FloatType);
   texture.magFilter=texture.minFilter=THREE.LinearFilter;
@@ -89,7 +89,7 @@ export function heightTexture(data:TerrainData) {
 // Sweep toward the light. Each row receives the previous row's projected
 // skyline, so a peak can cast shadows across the entire world in linear time.
 export const shadowSize=GRID*2+1;
-export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataTexture,direction:THREE.Vector3) {
+export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataTexture,direction:THREE.Vector3,roofs?:Float32Array) {
   const pixels=texture.image.data as Uint8Array;
   const horizontal=Math.max(.001,Math.hypot(direction.x,direction.z));
   const majorX=Math.abs(direction.x)>Math.abs(direction.z);
@@ -106,9 +106,11 @@ export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataText
       const other=THREE.MathUtils.clamp(b+step,0,shadowSize-1);
       const p=Math.floor(other);
       const horizon=THREE.MathUtils.lerp(last[p],last[Math.min(p+1,shadowSize-1)],other-p)-fall;
-      const height=heights[2*(majorX?b*stride+a:a*stride+b)];
+      // Light enters water at sea level. A depression in the seabed
+      // must not cast a terrain shadow over the water above it.
+      const height=Math.max(0,heights[2*(majorX?b*stride+a:a*stride+b)]);
       pixels[i*4+3]=Math.round(255*THREE.MathUtils.smoothstep(height-horizon,-softness,softness));
-      next[b]=Math.max(horizon,height);
+      next[b]=Math.max(horizon,height,roofs?.[i]??0);
     }
     [last,next]=[next,last];
   }

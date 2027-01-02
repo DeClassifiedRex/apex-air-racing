@@ -17,6 +17,7 @@ import { AtmospherePass } from './atmosphere';
 import { Ocean } from './ocean';
 import { atmosphere, worldMinutes } from './environment';
 import { landmarks } from './landmarks';
+import { metropolitan } from './city';
 import { courseById, jetById, timeOfDay, type Course, type RaceSettings } from './data';
 import { Aircraft, crossedGate, type FlightInput } from './physics';
 import type { Pilot } from './network';
@@ -88,6 +89,7 @@ export class FlightWorld {
   private ground!:ReturnType<typeof landscapeMesh>;
   private shadowKey='';
   private cloudSteps=12;
+  private quality='medium';
   private visualTime=0;
   private vapor=makeVapor(this.scene);
   updateVisuals(dt:number,input:FlightInput) {
@@ -112,6 +114,7 @@ export class FlightWorld {
     world.composer.addPass(world.motion);
     await world.loadCourse(world.course);
     world.setJet('falcon');
+    await world.jet.userData.detailReady;
     world.camera.position.copy(world.menuOrigin).add(new THREE.Vector3(17,6,21));
     return world;
   }
@@ -142,6 +145,7 @@ export class FlightWorld {
     addEventListener('resize',()=>this.resize());
   }
   setQuality(quality:string) {
+    this.quality=quality;
     this.renderer.setPixelRatio(quality==='high'?Math.min(devicePixelRatio,1.75):quality==='medium'?1:0.7);
     this.cloudSteps=quality==='high'?18:quality==='medium'?12:7;
     this.sky.material.uniforms.cloudSteps.value=this.cloudSteps;
@@ -162,11 +166,14 @@ export class FlightWorld {
     const sunDir=new THREE.Vector3(-0.7,course.sun,-0.6).normalize();
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(42000,28,20),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{mirrorView:{value:0},solar:{value:sunDir.clone()},lunar:{value:sunDir.clone()},sunDir:{value:sunDir},night:{value:0},sunlight:{value:new THREE.Color()},skyColor:{value:new THREE.Color(course.sky)},hazeColor:{value:new THREE.Color(course.fog)},time:{value:0},cloudCover:{value:0.65},cloudSteps:{value:12}},vertexShader:skyVertex,fragmentShader:skyFragment}));
     this.sky.frustumCulled=false;this.group.add(this.sky);
-    const structures=landmarks(course,terrain,this.sky.material.uniforms.night,this.ground.objects);
+    const structures=course.id==='metro'
+      ?metropolitan(terrain,this.sky.material.uniforms,this.ground.material)
+      :landmarks(course,terrain,this.sky.material.uniforms.night,this.ground.objects);
     this.group.add(structures);
     this.ground.root.userData.structures=structures;
     this.air.setCourse(terrain,this.sky.material.uniforms);
-    this.ocean=new Ocean(course,terrain,this.sky.material.uniforms);
+    const bed=course.biome==='island'||course.biome==='coastal'?4:course.biome==='arctic'?0:2;
+    this.ocean=new Ocean(course,terrain,this.sky.material.uniforms,this.ground.material,surfaces.layers[bed].color);
     this.water=this.ocean.mesh;
     this.group.add(this.water);
     this.gates=this.terrain.gates.map((p,i)=>{
@@ -250,7 +257,8 @@ export class FlightWorld {
     const delta=Math.abs(this.lightMinute-minutes);
     if(!this.shadowKey||this.lightWeather!==settings.weather||Math.min(delta,1440-delta)>=5){
       this.updateReflections();
-      updateTerrainShadows(this.ground.heights,this.ground.material.userData.shade,state.lightDirection);
+      updateTerrainShadows(this.ground.heights,this.ground.material.userData.shade,state.lightDirection,
+        this.ground.root.userData.structures.userData.roofs);
       this.shadowKey=this.course.id;
       this.lightWeather=settings.weather;
       this.lightMinute=minutes;
@@ -263,6 +271,7 @@ export class FlightWorld {
   async startRace(settings:RaceSettings,jetId:string,name:string,startsAt=Date.now()+4000,online=false,playerId='') {
     if(this.course.id!==settings.map||this.mode==='race')await this.loadCourse(courseById(settings.map));
     this.settings={...settings};this.setJet(jetId);
+    await this.jet.userData.detailReady;
     this.mode='race';this.progress=0;this.finishedAt=0;this.lapTimes=[];this.lapStart=startsAt;this.startsAt=startsAt;
     this.online=online;this.playerId=playerId;this.playerName=name;this.paused=false;this.cameraMode=0;
     this.bots=[];this.remoteData=[];this.crashCooldown=0;
@@ -275,7 +284,7 @@ export class FlightWorld {
     const accents=[0xf5ba74,0xa3c8ed,0xe19ab1,0xe7ddb2];
     const count=online?0:Math.min(settings.bots,names.length);
     for(let i=0;i<count;i++){
-      const pilot=new Rival(this.terrain.route,this.aircraft.spec,i);
+      const pilot=new Rival(this.terrain.route,this.aircraft.spec,i,settings.botDifficulty);
       const mesh=makeJet(pilot.spec,accents[i%accents.length]);
       mesh.position.copy(pilot.position);
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),pilot.direction);
@@ -323,9 +332,9 @@ export class FlightWorld {
     this.water.material.uniforms.time.value=this.time;this.sky.material.uniforms.time.value=this.time;
     this.ground.material.userData.cloudTime.value=this.time;
     const wetness=this.ground.material.userData.wetness.value;
-    this.jet.userData.wetness.value=wetness;
-    for(const bot of this.bots)bot.mesh.userData.wetness.value=wetness;
-    for(const mesh of this.remotes.values())mesh.userData.wetness.value=wetness;
+    this.ocean.lightAircraft(this.jet,wetness);
+    for(const bot of this.bots)this.ocean.lightAircraft(bot.mesh,wetness);
+    for(const mesh of this.remotes.values())this.ocean.lightAircraft(mesh,wetness);
     if(!this.paused)this.motion.uniforms.rainTime.value=this.time;
     this.motion.uniforms.rainDirection.value.x=.12+.18*Math.sin(this.time*.8)+this.camera.matrixWorld.elements[1]*.6;
     let snapshot:RaceSnapshot|null=null;
@@ -430,7 +439,7 @@ export class FlightWorld {
     if(this.mode==='race'&&!this.paused)this.ocean.disturb(this.jet.position,this.aircraft.speed,this.time,dt);
     if(this.mode==='race'&&!this.paused)this.air.disturb(this.jet.position,dt);
     this.sky.material.uniforms.mirrorView.value=1;
-    this.ocean.draw(this.renderer,this.scene,this.camera,this.sky);
+    this.ocean.draw(this.renderer,this.scene,this.camera,this.sky,this.quality);
     this.sky.material.uniforms.mirrorView.value=0;
     this.motion.update(this.jet.position,this.mode==='race'&&!this.paused&&this.motionBlur);
     this.composer.render(dt);

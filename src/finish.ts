@@ -95,10 +95,19 @@ const finish=`
       col+=rain*visibility*drops*vec3(.84,.9,1.)*(.22+.26*min(1.,col.g));
     }
     float luma=dot(col,vec3(.2126,.7152,.0722));
-    col=mix(vec3(luma),col,.97)*mix(vec3(.97,1.,1.035),vec3(1.035,1.,.975),smoothstep(.1,.9,luma));
+    col*=mix(vec3(.97,1.,1.035),vec3(1.035,1.,.975),smoothstep(.1,.9,luma));
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
     gl_FragColor=vec4(max(vec3(0.),col*(1.-edge*.12)+(grain-.5)*.002),1.);
     #include <tonemapping_fragment>
+    // Grade the complete linear image after the filmic shoulder. Preserve
+    // bright glints and keep the shadow floor black across all weather.
+    float value=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+    float chroma=1.18-.12*smoothstep(.6,1.,value);
+    vec3 vivid=mix(vec3(value),gl_FragColor.rgb,chroma);
+    vec3 contrasted=vivid+vivid*(1.-vivid)*(vivid-.42)*.38;
+    // Keep moonlit detail above black even in the darkest fjords.
+    contrasted+=vivid*(1.-smoothstep(.0,.14,value))*.24;
+    gl_FragColor.rgb=clamp((contrasted-.0018)*1.002,0.,1.);
     #include <colorspace_fragment>
   }`;
 
