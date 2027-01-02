@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { JETS, COURSES, DEFAULT_SETTINGS } from '../src/data';
+import { JETS, COURSES } from '../src/data';
 import { Aircraft, EMPTY_INPUT, crossedGate } from '../src/physics';
 import { readFileSync } from 'node:fs';
-import { createRoute, readTerrain } from '../src/terrain';
+import { readTerrain } from '../src/terrain';
 
 test('all airframes have equal budgets and none strictly dominates another',()=>{
   assert.equal(JETS.length,13);assert.equal(new Set(JETS.map(j=>j.id)).size,13);
@@ -46,10 +46,15 @@ test('gate detection counts only forward crossings through the aperture',()=>{
 const generateTerrain=(course:typeof COURSES[number])=>readTerrain(course,readFileSync('public/world/'+course.id+'.bin').buffer as ArrayBuffer);
 test('ten deterministic courses are closed, distinct, and have terrain clearance',()=>{
   assert.equal(COURSES.length,10);const signatures=new Set<string>();
-  for(const c of COURSES){const data=generateTerrain(c),route=createRoute(c);assert.ok(route.getPointAt(0).distanceTo(route.getPointAt(1))<0.01);
+  const first=generateTerrain(COURSES[0]);
+  for(const c of COURSES){
+    const data=c===COURSES[0]?first:generateTerrain(c);
+    const {route}=data;
+    assert.ok(route.getPointAt(0).distanceTo(route.getPointAt(1))<0.01);
     assert.ok(route.getLength()>6500&&route.getLength()<22000);
     for(const gate of data.gates)assert.ok(gate.y-Math.max(0,data.sample(gate.x,gate.z))>65,`${c.id}: gate must clear terrain`);
     assert.ok(data.heights.every(Number.isFinite));signatures.add(data.heights.slice(23000,23100).join(','));
   }
-  assert.equal(signatures.size,10);const a=generateTerrain(COURSES[0]),b=generateTerrain(COURSES[0]);assert.deepEqual(a.heights,b.heights);
+  assert.equal(signatures.size,10);
+  assert.deepEqual(first.heights,generateTerrain(COURSES[0]).heights);
 });
