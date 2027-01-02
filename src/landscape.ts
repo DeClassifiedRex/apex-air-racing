@@ -210,6 +210,10 @@ export function landscapeMesh(course:Course,data:TerrainData){
 
 function scatter(course:Course,data:TerrainData){
   const group=new T.Group();
+  if(course.biome==='city'){
+    group.userData.update=group.userData.dispose=()=>{};
+    return group;
+  }
   const forest=['forest','alpine','island'].includes(course.biome);
   const evergreen=course.biome!=='island'&&course.id!=='monsoon';
   const foliage=new T.BufferGeometry();
@@ -286,7 +290,7 @@ function scatter(course:Course,data:TerrainData){
     for(let i=0;i<1050;i++){
       const px=(x+hash(i,11,seed)-5)*1500,pz=(z+hash(i,27,seed)-5)*1500;
       const h=data.sample(px,pz);
-      if(h<10||h>course.terrain*.85||course.biome==='city')continue;
+      if(h<10||h>course.terrain*.85)continue;
       const sx=(data.sample(px+4,pz)-data.sample(px-4,pz))/8;
       const sz=(data.sample(px,pz+4)-data.sample(px,pz-4))/8;
       normal.set(-sx,1,-sz).normalize();
