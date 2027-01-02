@@ -14,7 +14,8 @@
     "validate:flight": "tsx scripts/flight-check.ts",
     "review": "node scripts/review.mjs",
     "deploy": "npx vercel --prod",
-    "playtest": "node scripts/playtest.mjs"
+    "playtest": "node scripts/playtest.mjs",
+    "blender:jet": "node scripts/blender-jet.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"

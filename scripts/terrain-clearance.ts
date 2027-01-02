@@ -6,13 +6,16 @@ import { COURSES } from '../src/data';
 import { readTerrain } from '../src/terrain';
 import { decodeRelief,elevation,side } from '../src/relief';
 import { shapeOutcrops } from '../src/outcrops';
+import { applyLandforms,readLandforms } from '../src/landforms';
 import { populate, corridor, type Kind } from '../src/placements';
 
+const field=readLandforms(readFileSync('public/world/materials/landforms.bin'));
 const survey=COURSES.map(course=>{
   const data=readTerrain(course,readFileSync('public/world/'+course.id+'.bin').buffer as ArrayBuffer);
   const packed=gunzipSync(readFileSync('public/world/relief-'+course.id+'.bin'));
   const {heights}=decodeRelief(packed.buffer.slice(packed.byteOffset,packed.byteOffset+packed.byteLength) as ArrayBuffer);
   assert.equal(heights.length,side**2);
+  applyLandforms(course,data,heights,field);
   const outcrops=shapeOutcrops(course,data,heights);
   const {route,gates,gateDirections}=data;
   assert.equal(gates.length,20);

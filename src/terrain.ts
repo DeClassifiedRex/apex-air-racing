@@ -89,7 +89,7 @@ export function heightTexture(data:TerrainData) {
 // Sweep toward the light. Each row receives the previous row's projected
 // skyline, so a peak can cast shadows across the entire world in linear time.
 export const shadowSize=GRID*2+1;
-export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataTexture,direction:THREE.Vector3) {
+export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataTexture,direction:THREE.Vector3,roofs?:Float32Array) {
   const pixels=texture.image.data as Uint8Array;
   const horizontal=Math.max(.001,Math.hypot(direction.x,direction.z));
   const majorX=Math.abs(direction.x)>Math.abs(direction.z);
@@ -110,7 +110,7 @@ export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataText
       // must not cast a terrain shadow over the water above it.
       const height=Math.max(0,heights[2*(majorX?b*stride+a:a*stride+b)]);
       pixels[i*4+3]=Math.round(255*THREE.MathUtils.smoothstep(height-horizon,-softness,softness));
-      next[b]=Math.max(horizon,height);
+      next[b]=Math.max(horizon,height,roofs?.[i]??0);
     }
     [last,next]=[next,last];
   }

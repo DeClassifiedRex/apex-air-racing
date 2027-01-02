@@ -1,6 +1,6 @@
 import './styles.css';
 import { FlightWorld, type RaceSnapshot } from './scene';
-import { COURSES, JETS, TIMES, CYCLE_SPEEDS, WEATHER, weatherOf, clock, cycleSpeed, timeOfDay, DEFAULT_SETTINGS, jetById, courseById, type RaceSettings } from './data';
+import { COURSES, JETS, TIMES, CYCLE_SPEEDS, WEATHER, weatherOf, AI_LEVELS, difficultyOf, clock, cycleSpeed, timeOfDay, DEFAULT_SETTINGS, jetById, courseById, type RaceSettings } from './data';
 import { routeInfo } from './routes';
 import lapTimes from './lap-times.json';
 import { RoomClient } from './network';
@@ -19,6 +19,7 @@ settings.map=courseById(settings.map).id;
 settings.cycleSpeed=cycleSpeed(settings.cycleSpeed);
 settings.dynamicTime=settings.dynamicTime===true;
 settings.weather=weatherOf(settings.weather);
+let practiceDifficulty=difficultyOf(settings.botDifficulty);
 selectedJet=jetById(selectedJet).id;
 let dynamicFov=saved('dynamicFov',true);
 let quality=saved('quality','medium'),motionBlur=saved('motionBlur',true),clouds=saved('clouds',true);
@@ -149,7 +150,7 @@ function bindClock(form:HTMLFormElement,s:RaceSettings) {
   const slider=form.querySelector<HTMLInputElement>('#time')!;
   const dynamic=form.querySelector<HTMLInputElement>('[name=dynamicTime]')!;
   const speed=form.querySelector<HTMLSelectElement>('[name=cycleSpeed]')!;
-  const output=form.querySelector('output')!;
+  const output=form.querySelector<HTMLOutputElement>('output[for=time]')!;
   const update=(preview=true,random=false)=>{
     const time=Number(slider.value);
     output.value=clock(time);
@@ -177,19 +178,36 @@ function bindClock(form:HTMLFormElement,s:RaceSettings) {
 
 function optionsModal(){
   const s=screen==='room'?network.room!.settings:settings;
-  modal('YOUR RACE. YOUR RULES.',`<form id="options-form"><div class="options-grid"><label>CIRCUIT<select name="map">${COURSES.map(c=>`<option value="${c.id}" ${s.map===c.id?'selected':''}>${c.name} / ${c.region}</option>`).join('')}</select></label>${aircraftField()}<label>LAPS<select name="laps">${Array.from({length:10},(_,i)=>`<option ${s.laps===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label><label>${screen==='room'?'ROOM CAPACITY':'AI RIVALS'}<select name="${screen==='room'?'maxPlayers':'bots'}">${Array.from({length:screen==='room'?7:8},(_,i)=>{const n=i+(screen==='room'?2:0);return `<option ${n===(screen==='room'?s.maxPlayers:s.bots)?'selected':''}>${n}</option>`;}).join('')}</select></label><label>WEATHER<select name="weather">${WEATHER.map(v=>`<option value="${v}" ${s.weather===v?'selected':''}>${v.toUpperCase()}</option>`).join('')}</select></label>${worldSettings(s)}<label>FLIGHT ASSIST<select name="assist"><option value="true" ${s.assist?'selected':''}>ON / STABILITY + AUTO RUDDER</option><option value="false" ${!s.assist?'selected':''}>OFF / MANUAL FLIGHT</option></select></label><label class="toggle-row"><input type="checkbox" name="collisions" ${s.collisions?'checked':''}/><span>TERRAIN COLLISIONS<small>Restart on the approach to your next gate</small></span></label></div><p id="form-error" class="form-error" role="alert"></p><button class="button primary full" type="submit">SAVE RACE SETTINGS ${icon('check')}</button></form>`,true);
+  const difficulty=screen==='room'?'':`<label class="difficulty-label">
+    <span>AI DIFFICULTY <output for="bot-difficulty"></output></span>
+    <input id="bot-difficulty" name="botDifficulty" type="range" min="1" max="${AI_LEVELS.length}" step="1" value="${practiceDifficulty}" aria-label="AI difficulty">
+  </label>`;
+  modal('YOUR RACE. YOUR RULES.',`<form id="options-form"><div class="options-grid"><label>CIRCUIT<select name="map">${COURSES.map(c=>`<option value="${c.id}" ${s.map===c.id?'selected':''}>${c.name} / ${c.region}</option>`).join('')}</select></label>${aircraftField()}<label>LAPS<select name="laps">${Array.from({length:10},(_,i)=>`<option ${s.laps===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label><label>${screen==='room'?'ROOM CAPACITY':'AI RIVALS'}<select name="${screen==='room'?'maxPlayers':'bots'}">${Array.from({length:screen==='room'?7:8},(_,i)=>{const n=i+(screen==='room'?2:0);return `<option ${n===(screen==='room'?s.maxPlayers:s.bots)?'selected':''}>${n}</option>`;}).join('')}</select></label>${difficulty}<label>WEATHER<select name="weather">${WEATHER.map(v=>`<option value="${v}" ${s.weather===v?'selected':''}>${v.toUpperCase()}</option>`).join('')}</select></label>${worldSettings(s)}<label>FLIGHT ASSIST<select name="assist"><option value="true" ${s.assist?'selected':''}>ON / STABILITY + AUTO RUDDER</option><option value="false" ${!s.assist?'selected':''}>OFF / MANUAL FLIGHT</option></select></label><label class="toggle-row"><input type="checkbox" name="collisions" ${s.collisions?'checked':''}/><span>TERRAIN COLLISIONS<small>Restart on the approach to your next gate</small></span></label></div><p id="form-error" class="form-error" role="alert"></p><button class="button primary full" type="submit">SAVE RACE SETTINGS ${icon('check')}</button></form>`,true);
 
   const options=document.querySelector<HTMLFormElement>('#options-form')!;
   bindClock(options,s);
+  const slider=options.querySelector<HTMLInputElement>('#bot-difficulty');
+  if(slider){
+    const count=options.querySelector<HTMLSelectElement>('[name=bots]')!;
+    const label=options.querySelector<HTMLOutputElement>('.difficulty-label output')!;
+    const update=()=>{
+      slider.disabled=count.value==='0';
+      const level=AI_LEVELS[Number(slider.value)-1];
+      label.value=slider.disabled?'No rivals':level;
+      slider.setAttribute('aria-valuetext',level);
+    };
+    count.onchange=slider.oninput=update;
+    update();
+  }
   options.querySelector<HTMLSelectElement>('[name=weather]')!.onchange=()=>{
     const data=new FormData(options);
     world.setLighting({...s,weather:weatherOf(data.get('weather')),time:Number(data.get('time'))});
   };
   options.onsubmit=async e=>{
     e.preventDefault();if(busy)return;const data=new FormData(e.currentTarget as HTMLFormElement);
-    const updated:RaceSettings={...s,map:String(data.get('map')),laps:Number(data.get('laps')),weather:weatherOf(data.get('weather')),time:Number(data.get('time')),dynamicTime:data.has('dynamicTime'),cycleSpeed:Number(options.querySelector<HTMLSelectElement>('[name=cycleSpeed]')!.value),assist:data.get('assist')==='true',collisions:data.has('collisions'),bots:screen==='room'?0:Number(data.get('bots')),maxPlayers:screen==='room'?Number(data.get('maxPlayers')):s.maxPlayers};
+    const updated:RaceSettings={...s,map:String(data.get('map')),laps:Number(data.get('laps')),weather:weatherOf(data.get('weather')),time:Number(data.get('time')),dynamicTime:data.has('dynamicTime'),cycleSpeed:Number(options.querySelector<HTMLSelectElement>('[name=cycleSpeed]')!.value),assist:data.get('assist')==='true',collisions:data.has('collisions'),botDifficulty:slider?difficultyOf(Number(slider.value)):practiceDifficulty,bots:screen==='room'?0:Number(data.get('bots')),maxPlayers:screen==='room'?Number(data.get('maxPlayers')):s.maxPlayers};
     const jet=jetById(String(data.get('jet'))).id;
-    try{busy=true;if(screen==='room')await network.request('settings',{settings:updated,jet});selectAircraft(jet);settings=updated;save('settings',settings);if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();render();toast('Race settings saved.');}catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;}
+    try{busy=true;if(screen==='room')await network.request('settings',{settings:updated,jet});selectAircraft(jet);practiceDifficulty=updated.botDifficulty;settings=updated;save('settings',settings);if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();render();toast('Race settings saved.');}catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;}
   };
 }
 function controlsModal(){modal('KNOW YOUR AIRCRAFT.',`<p>Fly through the illuminated gates in order. Bank into a turn, manage your energy, and save boost for the right moment.</p><div class="controls-grid">${[['W / S','Pitch down / pull up'],['A / D','Roll left / right'],['Q / E','Yaw left / right'],['↑ / ↓','Increase / decrease throttle'],['SHIFT','Afterburner / stamina boost'],['SPACE','Airbrake'],['R','Return to the line. Steer to take over.'],['C','Chase / cockpit camera'],['M','Toggle mouse steering'],['ESC','Pause / race menu']].map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div><div class="info-note">${icon('plane')} With flight assist enabled, banking automatically coordinates a turn. Keep your nose above the terrain. Your boost recharges when released.</div><button class="button primary full" data-action="close-modal">READY TO FLY ${icon('arrow')}</button>`,true);}
@@ -207,7 +225,7 @@ async function startRace(isOnline=false){
   if(isOnline)settings={...network.room!.settings,time:timeOfDay(network.room!.settings.time)};
   const start=isOnline?network.room!.startsAt-network.clockOffset:Date.now()+4500;
   const jet=isOnline?network.room!.players.find(p=>p.id===network.playerId)?.jet??selectedJet:selectedJet;
-  await world.startRace(settings,jet,pilotName,start,isOnline,network.playerId);
+  await world.startRace({...settings,botDifficulty:practiceDifficulty},jet,pilotName,start,isOnline,network.playerId);
   if(isOnline){world.setRemotes(network.room!.players,network.playerId);const me=network.room!.players.find(p=>p.id===network.playerId);if(me){world.aircraft.position.fromArray(me.position);world.aircraft.quaternion.fromArray(me.quaternion);world.aircraft.velocity.set(0,0,-165).applyQuaternion(world.aircraft.quaternion);}}
   render();soundInit();
   if(!saved('seen-controls',false)&&!isOnline){world.paused=true;pauseBegan=Date.now();modal('YOUR FIRST FLIGHT.',`<p>Follow the green gates in order. Your aircraft is already airborne, with stability assistance ${settings.assist?'enabled':'disabled'}.</p><div class="first-flight"><div><kbd>W S</kbd><span>PITCH DOWN / UP</span></div><div><kbd>A D</kbd><span>BANK TO TURN</span></div><div><kbd>SHIFT</kbd><span>HOLD TO BOOST</span></div></div><p>Use <b>R</b> to reset if you miss a gate, and <b>ESC</b> for all controls. Your boost bar recharges when you release Shift.</p><button class="button primary full" data-action="first-flight">LET’S FLY ${icon('arrow')}</button>`);}

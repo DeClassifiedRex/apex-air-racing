@@ -4,3 +4,7 @@ https://github.com/FGMEMBERS/MiG-29/tree/646e9f9d6b958773e69cbde74602642c91fcfca
 The unmodified Models/mesh_airframe.ac source is supplied here as fulcrum.ac
 under GNU GPL version 2 (see GPL-2.0.txt). APEX renders the airborne parts
 with its own materials and exhaust effects.
+
+The detail/ GLBs are APEX's supplemental parts, modeled in Blender.
+The Fulcrum fittings are positioned against the supplied FlightGear
+airframe. The original mesh and license are included alongside them.
