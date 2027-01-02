@@ -17,6 +17,7 @@ import { AtmospherePass } from './atmosphere';
 import { Ocean } from './ocean';
 import { atmosphere, worldMinutes } from './environment';
 import { landmarks } from './landmarks';
+import { metropolitan } from './city';
 import { courseById, jetById, timeOfDay, type Course, type RaceSettings } from './data';
 import { Aircraft, crossedGate, type FlightInput } from './physics';
 import type { Pilot } from './network';
@@ -165,7 +166,9 @@ export class FlightWorld {
     const sunDir=new THREE.Vector3(-0.7,course.sun,-0.6).normalize();
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(42000,28,20),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{mirrorView:{value:0},solar:{value:sunDir.clone()},lunar:{value:sunDir.clone()},sunDir:{value:sunDir},night:{value:0},sunlight:{value:new THREE.Color()},skyColor:{value:new THREE.Color(course.sky)},hazeColor:{value:new THREE.Color(course.fog)},time:{value:0},cloudCover:{value:0.65},cloudSteps:{value:12}},vertexShader:skyVertex,fragmentShader:skyFragment}));
     this.sky.frustumCulled=false;this.group.add(this.sky);
-    const structures=landmarks(course,terrain,this.sky.material.uniforms.night,this.ground.objects);
+    const structures=course.id==='metro'
+      ?metropolitan(terrain,this.sky.material.uniforms,this.ground.material)
+      :landmarks(course,terrain,this.sky.material.uniforms.night,this.ground.objects);
     this.group.add(structures);
     this.ground.root.userData.structures=structures;
     this.air.setCourse(terrain,this.sky.material.uniforms);
@@ -254,7 +257,8 @@ export class FlightWorld {
     const delta=Math.abs(this.lightMinute-minutes);
     if(!this.shadowKey||this.lightWeather!==settings.weather||Math.min(delta,1440-delta)>=5){
       this.updateReflections();
-      updateTerrainShadows(this.ground.heights,this.ground.material.userData.shade,state.lightDirection);
+      updateTerrainShadows(this.ground.heights,this.ground.material.userData.shade,state.lightDirection,
+        this.ground.root.userData.structures.userData.roofs);
       this.shadowKey=this.course.id;
       this.lightWeather=settings.weather;
       this.lightMinute=minutes;

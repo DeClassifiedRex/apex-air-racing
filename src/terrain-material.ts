@@ -1,18 +1,19 @@
 import * as T from 'three';
 import type { Course } from './data';
 import { displacement, reliefVertex } from './relief';
+import { fieldSize, readLandforms } from './landforms';
 
 // Load only the current climate's surfaces. All the color and linear data
 // maps are local and mipmapped. A course switch releases their GPU storage.
 const palette:Record<Course['biome'],string[]>={
-  alpine:['granite','grass','gravel','floor','snow','meadow'],
-  desert:['sandstone','soil','gravel','mud','sand','weathered'],
-  forest:['limestone','grass','scree','floor','moss','meadow'],
-  arctic:['granite','snow','gravel','ice','snow','weathered'],
-  volcanic:['basalt','soil','gravel','basalt','moss','weathered'],
-  island:['basalt','grass','scree','floor','sand','meadow'],
-  coastal:['limestone','grass','gravel','moss','sand','meadow'],
-  city:['granite','grass','soil','mud','asphalt','meadow']
+  alpine:['granite','grass','gravel','floor','snow'],
+  desert:['sandstone','soil','gravel','mud','sand'],
+  forest:['limestone','grass','scree','floor','moss'],
+  arctic:['granite','snow','gravel','ice','snow'],
+  volcanic:['basalt','soil','gravel','basalt','moss'],
+  island:['basalt','grass','scree','floor','sand'],
+  coastal:['limestone','grass','gravel','moss','sand'],
+  city:['granite','grass','soil','mud','asphalt']
 };
 const loader=new T.TextureLoader();
 export async function loadSurface(name:string,linear=false) {
@@ -30,8 +31,21 @@ export async function loadSurfaces(course:Course){
     if(!images.has(name))images.set(name,loadSurface(name,linear));
     return images.get(name)!;
   };
-  const layers=await Promise.all(names.map(async name=>({color:await get(name),detail:await get(name+'-detail',true)})));
-  return {layers,dispose:()=>new Set(layers.flatMap(l=>[l.color,l.detail])).forEach(t=>t.dispose())};
+  const [layers,bytes]=await Promise.all([
+    Promise.all(names.map(async name=>({color:await get(name),detail:await get(name+'-detail',true)}))),
+    fetch('/world/materials/landforms.bin').then(r=>r.arrayBuffer())
+  ]);
+  const field=readLandforms(new Uint8Array(bytes));
+  const landforms=new T.DataTexture(field,fieldSize,fieldSize);
+  landforms.wrapS=landforms.wrapT=T.RepeatWrapping;
+  landforms.generateMipmaps=true;
+  landforms.minFilter=T.LinearMipmapLinearFilter;
+  landforms.magFilter=T.LinearFilter;
+  landforms.needsUpdate=true;
+  return {layers,field,landforms,dispose:()=>{
+    landforms.dispose();
+    new Set(layers.flatMap(l=>[l.color,l.detail])).forEach(t=>t.dispose());
+  }};
 }
 
 const projection=`
@@ -43,6 +57,7 @@ const projection=`
   uniform vec3 waterSun;
   uniform vec2 contactCenter;
   uniform float cloudTime,coverage,snowLine,biome,treeLine,wetness;
+  uniform float cityNight;
   uniform vec3 stoneTint,groundTint;
   varying vec3 land,landNormal,landMasks;
   struct Surface { vec3 color; vec3 slope; float rough; float height; float ao; };
@@ -108,20 +123,20 @@ const ground=`
   vec2 drift=vec2(landMasks.z,landMasks.x)*.18;
   vec4 regional=texture2D(regionDetail,pos/840.+drift);
   vec4 weather=texture2D(regionDetail,mat2(.78,.625,-.625,.78)*pos/246.+.25);
-  float variation=(regional.a-.5)*1.3+(weather.a-.5)*.85+(landMasks.z-.5)*.45;
-  float twist=texture2D(regionDetail,mat2(.63,.777,-.777,.63)*pos/335.).a;
-  vec3 warp=vec3(variation*5.+twist*2.,variation*2.,weather.r*3.);
+  float variation=(regional.a-.546)*1.3+(weather.a-.546)*.85+(landMasks.z-.5)*.45;
+  float twist=texture2D(regionDetail,mat2(.63,.777,-.777,.63)*pos/335.).g;
+  vec3 warp=vec3(variation*5.+twist*2.,variation*2.,(weather.r-.576)*4.);
   warp*=mix(.24,1.,smoothstep(35.,270.,distanceToEye));
   vec3 point=land+warp;
-  float mottling=detailAt(regionDetail,land/255.,weights).a;
-  float macroBreakup=(mottling-.5)*.42+(regional.a-.5)*.33;
+  vec4 strataField=detailAt(regionDetail,land/255.,weights);
+  float macroBreakup=(strataField.r-.576)*.45+(regional.a-.546)*.33;
   vec4 grains=detailAt(gravelDetail,land/3.4,weights);
   vec4 fracture=detailAt(stoneDetail,land/7.6,weights);
   vec4 breakup=detailAt(regionDetail,land/18.,weights);
-  float maskNoise=(grains.a-.5)*.24+(fracture.a-.5)*.32+(breakup.a-.5)*.21;
+  float maskNoise=(grains.a-.5)*.24+(fracture.a-.5)*.32+(breakup.a-.546)*.21;
   float grainScale=1.-smoothstep(.2,.8,length(fwidth(pos*5.)));
   maskNoise+=(grainNoise(pos*5.)-.5)*.13*grainScale;
-  float reliefNoise=(breakup.a-.5)*.55+(weather.a-.5)*.56+(twist-.5)*.33;
+  float reliefNoise=(breakup.r-.576)*.55+(weather.r-.576)*.56+(twist-.5)*.33;
   vec3 soilPoint=point+vec3(variation*7.,0.,twist*11.)*smoothstep(30.,190.,distanceToEye);
   Surface soil=projected(soilColor,soilDetail,soilPoint/17.,weights);
   vec2 secondUV=mat2(.82,.57,-.57,.82)*point.xz/52.+drift;
@@ -144,16 +159,20 @@ const ground=`
   float scree=smoothstep(.09,.32,slope+hollow*.09+sediment*.19+maskNoise);
   float rock=smoothstep(.10,.49,slope+(1.-hollow)*.09+maskNoise*.7);
   rock=max(rock,1.-smoothstep(.29,.55,axis.y));
-  float strata=land.y+pos.x*.014+pos.y*.023+variation*6.;
+  float strata=land.y+pos.x*.014+pos.y*.023+variation*6.+(strataField.g-.5)*9.;
   float bands=sin(strata*.14+reliefNoise)+.34*sin(strata*.29)+.22*sin(strata*.6);
   bands*=.55+.7*twist;
   stone.color*=1.+bands*(.035+dry*.14+fire*.07);
-  stone.color*=1.+(fracture.a-.5)*.31+(breakup.a-.5)*.17+macroBreakup*.46;
+  float joints=1.-smoothstep(.018,.115,breakup.b);
+  float faults=1.-smoothstep(.012,.09,strataField.b);
+  stone.color*=1.+(fracture.a-.5)*.31+(breakup.r-.576)*.25+macroBreakup*.46;
+  stone.color*=1.-joints*(.16+.17*fire)-faults*(.12+.1*fire);
+  stone.color*=1.+(strataField.g-.5)*(.18+.22*dry);
   stone.color*=mix(vec3(1.),vec3(.75,.79,.84),ice);
   gravel.color*=mix(vec3(.72,.83,.97),vec3(.92,.49,.31),dry);
   Surface base=blendSurface(soil,gravel,scree*.8);
   Surface damp=projected(wetColor,wetDetail,point/19.,weights);
-  float forestFloor=green*smoothstep(.44,.83,wet+variation*.26+hollow*.1);
+  float forestFloor=green*smoothstep(.44,.83,wet+variation*.26+hollow*.1+(strataField.a-.546)*.24);
   float basin=smoothstep(.46,.84,hollow*.52+sediment*.54+wet*.28+maskNoise);
   base=blendSurface(base,damp,max(forestFloor,basin*(1.-green)*.69)*(1.-rock));
   Surface result=blendSurface(base,stone,max(rock,fire*.67));
@@ -166,9 +185,19 @@ const ground=`
   cap.color*=mix(vec3(1.),vec3(1.82,1.97,2.12),max(snow,ice));
   if(biome==2.||biome==6.)snow=shore*(1.-smoothstep(.11,.36,slope));
   if(biome==1.)snow=(1.-smoothstep(.06,.28,slope+maskNoise))*smoothstep(-.46,.18,variation+maskNoise);
+  float windDrift=(weather.g-.502)*.75+(breakup.g-.502)*.45;
+  float driftMask=(1.-smoothstep(.15,.4,slope))*(1.-rock);
+  float windBand=pos.x*.19+pos.y*.41+weather.g*4.+variation*3.;
+  float driftRidges=sin(windBand)*(.58+.42*sin(windBand*2.+twist*3.));
+  driftRidges*=1.-smoothstep(.04,1.25,fwidth(windBand));
+  float ridgeLight=driftRidges*driftMask*(dry+ice*.65);
+  result.color*=1.+ridgeLight*.11;
+  result.slope+=vec3(.06,0.,.14)*ridgeLight;
+  cap.slope+=vec3(.06,0.,.14)*ridgeLight;
+  cap.color*=1.+windDrift*(.17*ice+.25*dry)+ridgeLight*.13;
   if(biome==1.){
     cap.color*=vec3(1.48,.99,.7);
-    float wind=pos.x*.73+pos.y*.41+variation*7.;
+    float wind=pos.x*.73+pos.y*.41+variation*7.+windDrift*1.5;
     float ripples=sin(wind*6.+twist*12.)*(1.-smoothstep(.02,.4,fwidth(wind)));
     cap.slope+=vec3(.12,0.,.07)*ripples;
     cap.color*=1.+.09*ripples;
@@ -177,16 +206,14 @@ const ground=`
     snow=.55*smoothstep(.2,.63,wet+variation*.4)*(1.-rock);
     result.color*=mix(vec3(.83,.9,1.),vec3(1.52,.93,.73),smoothstep(.08,.63,variation));
   }
+  vec3 streetLight=vec3(0.);
   if(biome==5.){
-    vec2 blocks=abs(mod(pos+70.,140.)-70.);
-    float road=1.-smoothstep(9.,11.,min(blocks.x,blocks.y));
-    float district=1.-smoothstep(3150.,3900.,max(abs(land.x),abs(land.z+350.)));
-    snow=road*district;
-    float pavement=1.-smoothstep(12.,16.,min(blocks.x,blocks.y));
-    float park=1.-smoothstep(250.,290.,abs(land.x+700.));
-    result.color=mix(result.color,gravel.color*.58,district*.74*(1.-park));
-    result.color=mix(result.color,vec3(.27,.25,.22),pavement*district);
-    cap.color*=.28;
+    vec4 street=texture2D(capColor,pos/vec2(8192.,6144.)+.5);
+    float district=(1.-smoothstep(3650.,3800.,abs(pos.x)))*
+                   (1.-smoothstep(2850.,3000.,abs(pos.y+300.)))*smoothstep(4.,12.,land.y);
+    snow=0.;
+    result.color=mix(result.color,street.rgb*(.85+grains.a*.38),district);
+    streetLight=street.a*district*cityNight*vec3(.86,.44,.16);
   }
   if(biome==0.&&land.y>treeLine)result=blendSurface(result,gravel,smoothstep(treeLine,treeLine+180.,land.y)*.68);
   snow=clamp(snow+maskNoise*1.1*snow*(1.-snow)*4.,0.,1.);
@@ -209,7 +236,7 @@ const ground=`
   float dampness=clamp(wet*.24+shore*.87+basin*.28,0.,1.)*(1.-snowCover)*(1.-dryDust*.85);
   dampness=max(dampness,wetness*(.68+.32*basin)*(1.-snowCover));
   float cavity=smoothstep(.49,.98,hollow)*(.68+.32*sediment);
-  float cracks=1.-smoothstep(.16,.52,fracture.a);
+  float cracks=max(1.-smoothstep(.16,.52,fracture.a),max(joints*.72,faults*.62));
   float occlusion=1.-.36*cavity-.23*cracks*rock;
   vec2 contactUV=(pos-contactCenter)*vec2(1.,-1.)/2048.+.5;
   float contact=texture2D(contactMap,contactUV).r*(1.-smoothstep(.38,.49,length(contactUV-.5)));
@@ -217,7 +244,7 @@ const ground=`
   diffuseColor.rgb=result.color*regionalTone*(1.-dampness*.28)*mix(1.,.76+.5*micro.a,nearDetail);
   diffuseColor.rgb*=1.+(fracture.a-.5)*rock*.16;
   diffuseColor.rgb*=mix(1.,.82+.29*fracture.a,rock*dry);
-  diffuseColor.rgb*=1.+(breakup.a-.5)*.14;
+  diffuseColor.rgb*=1.+(breakup.a-.546)*.14;
   diffuseColor.rgb*=mix(1.,occlusion,.48);
   float cloud=texture2D(regionDetail,pos/2600.+cloudTime*.004).a;
   float sunlight=exposure*(1.-coverage*.5*smoothstep(.43,.87,cloud))*(1.-contact);
@@ -236,14 +263,16 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
     Object.assign(shader.uniforms,{
       contactMap:material.userData.contactMap,contactCenter:material.userData.contactCenter,
       waterSun:material.userData.waterSun,
+      cityNight:material.userData.cityNight??{value:0},
       cloudTime,coverage,wetness:material.userData.wetness,biome:{value:index},
       stoneTint:material.userData.stoneTint,
       groundTint:{value:course.biome==='desert'?new T.Vector3(1.43,1.02,.68):course.biome==='arctic'?new T.Vector3(1.,1.,1.1):new T.Vector3(.62,1.19,.74)},
       snowLine:{value:snow},treeLine:{value:course.terrain*.55},
       elevationMap:material.userData.elevationMap,survey:material.userData.survey
     });
-    ['stone','soil','gravel','wet','cap','region'].forEach((name,i)=>{
-      shader.uniforms[name+'Color']={value:library.layers[i].color};
+    shader.uniforms.regionDetail={value:library.landforms};
+    ['stone','soil','gravel','wet','cap'].forEach((name,i)=>{
+      shader.uniforms[name+'Color']={value:name==='cap'&&material.userData.streets?material.userData.streets:library.layers[i].color};
       shader.uniforms[name+'Detail']={value:library.layers[i].detail};
     });
     shader.vertexShader=reliefVertex+shader.vertexShader.replace('#include <begin_vertex>',
@@ -272,6 +301,7 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
         reflectedLight.directSpecular*=sunlight;
         reflectedLight.indirectDiffuse*=ao;
         reflectedLight.indirectSpecular*=ao;
+        reflectedLight.indirectDiffuse+=streetLight;
         float wash=(1.-smoothstep(.5,8.,land.y))*smoothstep(.15,.95,1.-axis.y);
         float lightPattern=texture2D(regionDetail,land.xz/21.+cloudTime*vec2(.012,.007)).a;
         reflectedLight.indirectDiffuse+=diffuseColor.rgb*waterSun*wash*sunlight*lightPattern*vec3(.022,.062,.078);
