@@ -22,7 +22,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run validate:world
-      - run: npm run build
+      - run: npm ci --prefer-offline
+      - name: Test, validate circuits, check types and bundle
+        shell: bash
+        run: |
+          # Run the two independent parts of npm run build alongside the tests.
+          npm test &
+          tests=$!
+          npm run validate:world &
+          world=$!
+          node_modules/.bin/tsc --noEmit &
+          types=$!
+          node_modules/.bin/vite build &
+          bundle=$!
+
+          failed=0
+          for pid in "$tests" "$world" "$types" "$bundle"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"
