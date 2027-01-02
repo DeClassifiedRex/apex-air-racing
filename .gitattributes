@@ -3,3 +3,4 @@
 *.webp binary
 # Upstream FlightGear mesh, kept byte for byte.
 *.ac -text
+*.cmd text eol=crlf

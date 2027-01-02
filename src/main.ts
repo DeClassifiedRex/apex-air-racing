@@ -1,6 +1,6 @@
 import './styles.css';
 import { FlightWorld, type RaceSnapshot } from './scene';
-import { COURSES, JETS, TIMES, CYCLE_SPEEDS, clock, cycleSpeed, timeOfDay, DEFAULT_SETTINGS, jetById, courseById, type RaceSettings } from './data';
+import { COURSES, JETS, TIMES, CYCLE_SPEEDS, WEATHER, weatherOf, clock, cycleSpeed, timeOfDay, DEFAULT_SETTINGS, jetById, courseById, type RaceSettings } from './data';
 import { routeInfo } from './routes';
 import lapTimes from './lap-times.json';
 import { RoomClient } from './network';
@@ -18,12 +18,15 @@ settings.time=timeOfDay(settings.time);
 settings.map=courseById(settings.map).id;
 settings.cycleSpeed=cycleSpeed(settings.cycleSpeed);
 settings.dynamicTime=settings.dynamicTime===true;
+settings.weather=weatherOf(settings.weather);
+selectedJet=jetById(selectedJet).id;
 let dynamicFov=saved('dynamicFov',true);
 let quality=saved('quality','medium'),motionBlur=saved('motionBlur',true),clouds=saved('clouds',true);
 let world:FlightWorld;const network=new RoomClient();
 const thumb=(id:string)=>'/world/preview-'+id+'.webp';
 const routes=new Map(COURSES.map(c=>[c.id,routeInfo(c)]));
-let toastTimer=0,modalOpen=false,online=false,busy=false,lastUi=0,lastNetwork=0,networkPending=false,resultsShown=false,respawnPending=false;
+let toastTimer=0,modalOpen=false,online=false,busy=false,lastUi=0,lastNetwork=0,networkPending=false,resultsShown=false;
+let respawnPending:{position:number[],quaternion:number[],progress:number}|null=null;
 let currentSnapshot:RaceSnapshot|null=null;
 let lastLobbySignature='';
 const lobbySignature=()=>network.room?JSON.stringify({host:network.room.host,settings:network.room.settings,status:network.room.status,players:network.room.players.map(p=>({id:p.id,name:p.name,jet:p.jet,ready:p.ready}))}):'';
@@ -84,7 +87,7 @@ function render(){
     const c=courseById(settings.map),j=jetById(selectedJet);
     body=`<main class="home-content"><section class="hero"><div class="eyebrow"><span class="live-dot"></span> MULTIPLAYER AIR RACING <span class="line"></span> NO LIMITS.</div><h1>RACE ABOVE.<br><span>FLY BEYOND.</span></h1><p class="hero-description">The world looks different at 900 km/h.<br>Pick your fighter. Find your line. Own the sky.</p><div class="hero-actions"><button class="button primary large" data-action="create">${icon('users')} CREATE A ROOM ${icon('arrow')}</button><button class="button secondary large" data-action="join">JOIN A ROOM ${icon('arrowUp')}</button></div><button class="practice-link" data-action="practice">${icon('plane')} JUST YOU AND THE SKY <span>QUICK FLIGHT</span> ${icon('arrow')}</button><div class="hero-facts"><span><strong>${JETS.length}</strong> ICONIC JETS</span><span><strong>10</strong> WORLD CIRCUITS</span><span>${icon('users')} UP TO <strong>8</strong> PILOTS</span></div></section><div class="aircraft-annotation"><span class="annotation-line"></span><div><small>YOUR AIRCRAFT / ${j.generation}</small><strong>${j.name}</strong><button data-action="hangar">VISIT HANGAR ${icon('arrowUp')}</button></div></div><div class="world-caption"><span>${icon('mountain')} ${c.region}</span><span>${c.name} <i>↗</i></span></div><section class="featured"><div class="section-heading"><div><span class="section-kicker">FIND YOUR NEXT HORIZON</span><h2>THE WORLD IS YOUR RACETRACK.</h2></div><button data-action="maps" class="text-link">EXPLORE ALL CIRCUITS ${icon('arrowUp')}</button></div><div class="featured-grid">${['alpine','canyon','pacific','arctic'].map((id,i)=>courseCard(id,i)).join('')}</div></section></main>`;
   }
-  if(screen==='maps')body=`<main class="page-content maps-page"><div class="page-heading"><div class="eyebrow">THE RACE STARTS HERE <span class="line"></span> 10 DESTINATIONS</div><h1>CHOOSE YOUR <span>HORIZON.</span></h1><p>From alpine ridgelines to open ocean. Every circuit is a different kind of freedom.</p></div><div class="maps-toolbar"><span>${icon('globe')} ALL CIRCUITS <b>10</b></span><span>LAP ESTIMATES / ASSISTED F/A-18C</span></div><div class="maps-grid">${COURSES.map((c,i)=>courseCard(c.id,i,false)).join('')}</div><div class="selection-dock"><div>${icon('flag')}<span>SELECTED CIRCUIT<strong>${courseById(settings.map).name}</strong></span></div><button class="button secondary" data-action="race-options">${icon('settings')} ${settings.laps} LAPS · RACE OPTIONS</button><button class="button primary" data-action="practice">FLY THIS CIRCUIT ${icon('arrow')}</button></div></main>`;
+  if(screen==='maps')body=`<main class="page-content maps-page"><div class="page-heading"><div class="eyebrow">THE RACE STARTS HERE <span class="line"></span> 10 DESTINATIONS</div><h1>CHOOSE YOUR <span>HORIZON.</span></h1><p>From alpine ridgelines to open ocean. Every circuit is a different kind of freedom.</p></div><div class="maps-toolbar"><span>${icon('globe')} ALL CIRCUITS <b>10</b></span><span>LAP ESTIMATES / ASSISTED F/A-18C</span></div><div class="maps-grid">${COURSES.map((c,i)=>courseCard(c.id,i,false)).join('')}</div><div class="selection-dock"><div>${icon('flag')}<span>SELECTED CIRCUIT<strong>${courseById(settings.map).name}</strong></span></div><button class="button secondary" data-action="choose-aircraft">${icon('plane')} ${jetById(selectedJet).name}</button><button class="button secondary" data-action="race-options">${icon('settings')} ${settings.laps} LAPS · RACE OPTIONS</button><button class="button primary" data-action="practice">FLY THIS CIRCUIT ${icon('arrow')}</button></div></main>`;
   if(screen==='hangar') {
     const j=jetById(selectedJet);
     body=`<main class="hangar-page"><div class="hangar-left"><div class="eyebrow">YOUR AIRCRAFT. YOUR ADVANTAGE.</div><h1>BUILT TO <span>FLY.</span></h1><p>Find the fighter that fits your flying style.</p><div class="jet-list">${JETS.map((s,i)=>`<button class="jet-option ${s.id===selectedJet?'selected':''}" data-action="select-jet" data-id="${s.id}"><span class="jet-number">${String(i+1).padStart(2,'0')}</span>${icon('plane')}<span><strong>${s.name}</strong><small>${s.role}</small></span>${s.id===selectedJet?icon('check'):icon('chevron')}</button>`).join('')}</div></div><div class="jet-detail"><span class="jet-origin">${j.origin} <i> / </i> ${j.generation}</span><h2>${j.name}</h2><p>${j.description}</p><div class="jet-stats">${[['TOP SPEED',j.speed],['HANDLING',j.agility],['ACCELERATION',j.acceleration],['BOOST RESERVE',j.stamina]].map(([label,value])=>`<div class="stat-row"><span>${label}</span><div class="stat-bars">${Array.from({length:10},(_,i)=>`<i class="${i<Number(value)?'filled':''}"></i>`).join('')}</div><b>${value}<small>/10</small></b></div>`).join('')}</div><div class="balance-note">${icon('check')} ALL AIRFRAMES SHARE A 28-POINT STAT BUDGET</div><button class="button primary" data-action="practice">TAKE IT FOR A FLIGHT ${icon('arrow')}</button></div><span class="hangar-caption">${icon('eye')} LIVE AIRCRAFT PREVIEW <span> / </span> RACE-TUNED FLIGHT MODEL</span></main>`;
@@ -110,13 +113,23 @@ function modal(title:string,content:string,wide=false){
   requestAnimationFrame(()=>el.querySelector<HTMLInputElement>('input,button,select')?.focus());
 }
 function closeModal(){if(document.querySelector('#options-form'))world.setLighting(settings);document.querySelector('#modal')?.remove();modalOpen=false;}
+function aircraftField(){
+  return `<label>AIRCRAFT<select name="jet">${JETS.map(j=>`<option value="${j.id}" ${j.id===selectedJet?'selected':''}>${j.name}</option>`).join('')}</select></label>`;
+}
+function selectAircraft(id:string){
+  if(id===selectedJet)return;
+  selectedJet=jetById(id).id;
+  save('jet',selectedJet);
+  world.setJet(selectedJet);
+}
 function connectionModal(join=false){
-  modal(join?'JOIN THE FORMATION.':'MAKE SOME AIRSPACE.',`<p>${join?'Get a room code from your host and meet them on the starting grid.':'Create a private race and invite up to seven wingmates.'}</p><form id="connection-form"><label>YOUR CALLSIGN<input name="name" value="${escape(pilotName)}" maxlength="18" required autocomplete="nickname"/></label>${join?`<label>ROOM CODE<input class="code-input" name="code" placeholder="A1B2C3" minlength="6" maxlength="6" pattern="[a-fA-F0-9]{6}" required autocomplete="off" value="${escape(new URLSearchParams(location.search).get('room')||'')}"/></label>`:`<div class="connection-summary">${icon('flag')}<span>${courseById(settings.map).name}<small>${settings.laps} LAPS · ${settings.maxPlayers} PILOTS · ${jetById(selectedJet).name}</small></span></div>`}<p id="form-error" class="form-error" role="alert"></p><button type="submit" class="button primary full">${join?'JOIN ROOM':'CREATE ROOM'} ${icon('arrow')}</button><p class="form-footnote">Practice races work immediately. Online rooms require the shared room service.</p></form>`);
+  modal(join?'JOIN THE FORMATION.':'MAKE SOME AIRSPACE.',`<p>${join?'Get a room code from your host and meet them on the starting grid.':'Create a private race and invite up to seven wingmates.'}</p><form id="connection-form"><label>YOUR CALLSIGN<input name="name" value="${escape(pilotName)}" maxlength="18" required autocomplete="nickname"/></label>${join?`<label>ROOM CODE<input class="code-input" name="code" placeholder="A1B2C3" minlength="6" maxlength="6" pattern="[a-fA-F0-9]{6}" required autocomplete="off" value="${escape(new URLSearchParams(location.search).get('room')||'')}"/></label>`:`<div class="connection-summary">${icon('flag')}<span>${courseById(settings.map).name}<small>${settings.laps} LAPS · ${settings.maxPlayers} PILOTS</small></span></div>`}${aircraftField()}<p id="form-error" class="form-error" role="alert"></p><button type="submit" class="button primary full">${join?'JOIN ROOM':'CREATE ROOM'} ${icon('arrow')}</button><p class="form-footnote">Practice races work immediately. Online rooms require the shared room service.</p></form>`);
   document.querySelector<HTMLFormElement>('#connection-form')!.onsubmit=async e=>{
     e.preventDefault();if(busy)return;
     const form=e.currentTarget as HTMLFormElement,data=new FormData(form);pilotName=String(data.get('name')).trim()||'Maverick';save('name',pilotName);
     const btn=form.querySelector<HTMLButtonElement>('button[type=submit]')!;busy=true;btn.disabled=true;btn.textContent='CONNECTING…';
-    try{if(join)await network.join(pilotName,selectedJet,String(data.get('code')).toUpperCase());else await network.create(pilotName,selectedJet,{...settings,bots:0});settings={...network.room!.settings};settings.time=timeOfDay(settings.time);await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();navigate('room');}
+    const jet=jetById(String(data.get('jet'))).id;
+    try{if(join)await network.join(pilotName,jet,String(data.get('code')).toUpperCase());else await network.create(pilotName,jet,{...settings,bots:0});selectAircraft(jet);settings={...network.room!.settings};settings.time=timeOfDay(settings.time);await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();navigate('room');}
     catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;btn.disabled=false;btn.innerHTML=`${join?'JOIN ROOM':'CREATE ROOM'} ${icon('arrow')}`;}
   };
 }
@@ -143,7 +156,7 @@ function bindClock(form:HTMLFormElement,s:RaceSettings) {
     slider.setAttribute('aria-valuetext',clock(time));
     preset.value=random?'random':TIMES.some(([,m])=>m===time)?slider.value:'custom';
     speed.disabled=!dynamic.checked;
-    if(preview)world.setLighting({...s,time});
+    if(preview)world.setLighting({...s,time,weather:weatherOf(new FormData(form).get('weather'))});
   };
   preset.onchange=()=>{
     const random=preset.value==='random';
@@ -164,17 +177,22 @@ function bindClock(form:HTMLFormElement,s:RaceSettings) {
 
 function optionsModal(){
   const s=screen==='room'?network.room!.settings:settings;
-  modal('YOUR RACE. YOUR RULES.',`<form id="options-form"><div class="options-grid"><label>CIRCUIT<select name="map">${COURSES.map(c=>`<option value="${c.id}" ${s.map===c.id?'selected':''}>${c.name} / ${c.region}</option>`).join('')}</select></label><label>LAPS<select name="laps">${Array.from({length:10},(_,i)=>`<option ${s.laps===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label><label>${screen==='room'?'ROOM CAPACITY':'AI RIVALS'}<select name="${screen==='room'?'maxPlayers':'bots'}">${Array.from({length:screen==='room'?7:8},(_,i)=>{const n=i+(screen==='room'?2:0);return `<option ${n===(screen==='room'?s.maxPlayers:s.bots)?'selected':''}>${n}</option>`;}).join('')}</select></label><label>WEATHER<select name="weather">${['clear','cloudy','windy'].map(v=>`<option value="${v}" ${s.weather===v?'selected':''}>${v.toUpperCase()}</option>`).join('')}</select></label>${worldSettings(s)}<label>FLIGHT ASSIST<select name="assist"><option value="true" ${s.assist?'selected':''}>ON / STABILITY + AUTO RUDDER</option><option value="false" ${!s.assist?'selected':''}>OFF / MANUAL FLIGHT</option></select></label><label class="toggle-row"><input type="checkbox" name="collisions" ${s.collisions?'checked':''}/><span>TERRAIN COLLISIONS<small>Respawn at your last checkpoint after impact</small></span></label></div><p id="form-error" class="form-error" role="alert"></p><button class="button primary full" type="submit">SAVE RACE SETTINGS ${icon('check')}</button></form>`,true);
+  modal('YOUR RACE. YOUR RULES.',`<form id="options-form"><div class="options-grid"><label>CIRCUIT<select name="map">${COURSES.map(c=>`<option value="${c.id}" ${s.map===c.id?'selected':''}>${c.name} / ${c.region}</option>`).join('')}</select></label>${aircraftField()}<label>LAPS<select name="laps">${Array.from({length:10},(_,i)=>`<option ${s.laps===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label><label>${screen==='room'?'ROOM CAPACITY':'AI RIVALS'}<select name="${screen==='room'?'maxPlayers':'bots'}">${Array.from({length:screen==='room'?7:8},(_,i)=>{const n=i+(screen==='room'?2:0);return `<option ${n===(screen==='room'?s.maxPlayers:s.bots)?'selected':''}>${n}</option>`;}).join('')}</select></label><label>WEATHER<select name="weather">${WEATHER.map(v=>`<option value="${v}" ${s.weather===v?'selected':''}>${v.toUpperCase()}</option>`).join('')}</select></label>${worldSettings(s)}<label>FLIGHT ASSIST<select name="assist"><option value="true" ${s.assist?'selected':''}>ON / STABILITY + AUTO RUDDER</option><option value="false" ${!s.assist?'selected':''}>OFF / MANUAL FLIGHT</option></select></label><label class="toggle-row"><input type="checkbox" name="collisions" ${s.collisions?'checked':''}/><span>TERRAIN COLLISIONS<small>Restart on the approach to your next gate</small></span></label></div><p id="form-error" class="form-error" role="alert"></p><button class="button primary full" type="submit">SAVE RACE SETTINGS ${icon('check')}</button></form>`,true);
 
   const options=document.querySelector<HTMLFormElement>('#options-form')!;
   bindClock(options,s);
+  options.querySelector<HTMLSelectElement>('[name=weather]')!.onchange=()=>{
+    const data=new FormData(options);
+    world.setLighting({...s,weather:weatherOf(data.get('weather')),time:Number(data.get('time'))});
+  };
   options.onsubmit=async e=>{
     e.preventDefault();if(busy)return;const data=new FormData(e.currentTarget as HTMLFormElement);
-    const updated:RaceSettings={...s,map:String(data.get('map')),laps:Number(data.get('laps')),weather:data.get('weather') as RaceSettings['weather'],time:Number(data.get('time')),dynamicTime:data.has('dynamicTime'),cycleSpeed:Number(options.querySelector<HTMLSelectElement>('[name=cycleSpeed]')!.value),assist:data.get('assist')==='true',collisions:data.has('collisions'),bots:screen==='room'?0:Number(data.get('bots')),maxPlayers:screen==='room'?Number(data.get('maxPlayers')):s.maxPlayers};
-    try{busy=true;if(screen==='room')await network.request('settings',{settings:updated});settings=updated;save('settings',settings);if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();render();toast('Race settings saved.');}catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;}
+    const updated:RaceSettings={...s,map:String(data.get('map')),laps:Number(data.get('laps')),weather:weatherOf(data.get('weather')),time:Number(data.get('time')),dynamicTime:data.has('dynamicTime'),cycleSpeed:Number(options.querySelector<HTMLSelectElement>('[name=cycleSpeed]')!.value),assist:data.get('assist')==='true',collisions:data.has('collisions'),bots:screen==='room'?0:Number(data.get('bots')),maxPlayers:screen==='room'?Number(data.get('maxPlayers')):s.maxPlayers};
+    const jet=jetById(String(data.get('jet'))).id;
+    try{busy=true;if(screen==='room')await network.request('settings',{settings:updated,jet});selectAircraft(jet);settings=updated;save('settings',settings);if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();render();toast('Race settings saved.');}catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;}
   };
 }
-function controlsModal(){modal('KNOW YOUR AIRCRAFT.',`<p>Fly through the illuminated gates in order. Bank into a turn, manage your energy, and save boost for the right moment.</p><div class="controls-grid">${[['W / S','Pitch down / pull up'],['A / D','Roll left / right'],['Q / E','Yaw left / right'],['↑ / ↓','Increase / decrease throttle'],['SHIFT','Afterburner / stamina boost'],['SPACE','Airbrake'],['R','Respawn at last checkpoint'],['C','Chase / cockpit camera'],['M','Toggle mouse steering'],['ESC','Pause / race menu']].map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div><div class="info-note">${icon('plane')} With flight assist enabled, banking automatically coordinates a turn. Keep your nose above the terrain. Your boost recharges when released.</div><button class="button primary full" data-action="close-modal">READY TO FLY ${icon('arrow')}</button>`,true);}
+function controlsModal(){modal('KNOW YOUR AIRCRAFT.',`<p>Fly through the illuminated gates in order. Bank into a turn, manage your energy, and save boost for the right moment.</p><div class="controls-grid">${[['W / S','Pitch down / pull up'],['A / D','Roll left / right'],['Q / E','Yaw left / right'],['↑ / ↓','Increase / decrease throttle'],['SHIFT','Afterburner / stamina boost'],['SPACE','Airbrake'],['R','Return to the line. Steer to take over.'],['C','Chase / cockpit camera'],['M','Toggle mouse steering'],['ESC','Pause / race menu']].map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div><div class="info-note">${icon('plane')} With flight assist enabled, banking automatically coordinates a turn. Keep your nose above the terrain. Your boost recharges when released.</div><button class="button primary full" data-action="close-modal">READY TO FLY ${icon('arrow')}</button>`,true);}
 
 function preferencesModal(){modal('TUNE YOUR FLIGHT.',`<form id="preferences-form"><label>GRAPHICS QUALITY<select name="quality"><option value="high" ${quality==='high'?'selected':''}>HIGH / FULL RESOLUTION</option><option value="medium" ${quality==='medium'?'selected':''}>MEDIUM / BALANCED</option><option value="low" ${quality==='low'?'selected':''}>LOW / PERFORMANCE</option></select></label><label class="toggle-row"><input name="fov" type="checkbox" ${dynamicFov?'checked':''}/><span>DYNAMIC FIELD OF VIEW<small>Widen the view with speed and boost</small></span></label><label class="toggle-row"><input name="blur" type="checkbox" ${motionBlur?'checked':''}/><span>SPEED MOTION BLUR<small>Radial blur while flying and boosting</small></span></label><label class="toggle-row"><input name="clouds" type="checkbox" ${clouds?'checked':''}/><span>VOLUMETRIC CLOUDS<small>Raymarched cloud layers with sunlight scattering</small></span></label><label class="toggle-row"><input name="sound" type="checkbox" ${soundEnabled?'checked':''}/><span>ENGINE AUDIO<small>Procedural engine sound, no music</small></span></label><button class="button primary full" type="submit">APPLY PREFERENCES ${icon('check')}</button></form>`);
 
@@ -185,10 +203,11 @@ function renderHud(){
 
 }
 async function startRace(isOnline=false){
-  closeModal();online=isOnline;resultsShown=false;respawnPending=false;keys.clear();screen='race';
+  closeModal();online=isOnline;resultsShown=false;respawnPending=null;keys.clear();screen='race';
   if(isOnline)settings={...network.room!.settings,time:timeOfDay(network.room!.settings.time)};
   const start=isOnline?network.room!.startsAt-network.clockOffset:Date.now()+4500;
-  await world.startRace(settings,selectedJet,pilotName,start,isOnline,network.playerId);
+  const jet=isOnline?network.room!.players.find(p=>p.id===network.playerId)?.jet??selectedJet:selectedJet;
+  await world.startRace(settings,jet,pilotName,start,isOnline,network.playerId);
   if(isOnline){world.setRemotes(network.room!.players,network.playerId);const me=network.room!.players.find(p=>p.id===network.playerId);if(me){world.aircraft.position.fromArray(me.position);world.aircraft.quaternion.fromArray(me.quaternion);world.aircraft.velocity.set(0,0,-165).applyQuaternion(world.aircraft.quaternion);}}
   render();soundInit();
   if(!saved('seen-controls',false)&&!isOnline){world.paused=true;pauseBegan=Date.now();modal('YOUR FIRST FLIGHT.',`<p>Follow the green gates in order. Your aircraft is already airborne, with stability assistance ${settings.assist?'enabled':'disabled'}.</p><div class="first-flight"><div><kbd>W S</kbd><span>PITCH DOWN / UP</span></div><div><kbd>A D</kbd><span>BANK TO TURN</span></div><div><kbd>SHIFT</kbd><span>HOLD TO BOOST</span></div></div><p>Use <b>R</b> to reset if you miss a gate, and <b>ESC</b> for all controls. Your boost bar recharges when you release Shift.</p><button class="button primary full" data-action="first-flight">LET’S FLY ${icon('arrow')}</button>`);}
@@ -218,7 +237,7 @@ function updateHud(s:RaceSnapshot){
   document.querySelector('.speed-assembly')?.classList.toggle('boosting',s.boosting);
   html('boost-state',s.boosting?'BOOST ENGAGED':s.stamina<22?'RECHARGING':'<kbd>SHIFT</kbd> TO BOOST');
   text('race-countdown',s.countdown>0?String(s.countdown):s.elapsed<1?'FLY.':'');
-  text('flight-warning',s.stalled?'STALL WARNING — LOWER YOUR NOSE':s.wrongWay?'MISSED YOUR LINE? PRESS R TO RESET':world.aircraft.position.y-Math.max(0,world.terrain.sample(world.aircraft.position.x,world.aircraft.position.z))<70?'TERRAIN — PULL UP':'');
+  text('flight-warning',world.recovering?'REJOINING THE LINE — STEER TO TAKE OVER':s.stalled?'STALL WARNING — LOWER YOUR NOSE':s.wrongWay?'MISSED YOUR LINE? PRESS R TO RESET':world.aircraft.position.y-Math.max(0,world.terrain.sample(world.aircraft.position.x,world.aircraft.position.z))<70?'TERRAIN — PULL UP':'');
   html('leaderboard',s.pilots.slice(0,8).map((p,i)=>`<div class="${p.self?'self':''}"><b>${String(i+1).padStart(2,'0')}</b><span>${escape(p.name)}</span>${p.self?'<i>YOU</i>':''}</div>`).join(''));
   const pos=world.nextGateScreen(),pointer=document.getElementById('gate-pointer')!;
   pointer.style.left=`${Math.max(70,Math.min(innerWidth-70,pos.x))}px`;pointer.style.top=`${Math.max(130,Math.min(innerHeight-190,pos.y))}px`;pointer.classList.toggle('behind',pos.behind);text('gate-distance',`${(s.gateDistance/1000).toFixed(2)} KM`);
@@ -231,19 +250,37 @@ function getInput():FlightInput {
   const has=(...k:string[])=>k.some(v=>keys.has(v))?1:0;
   return {pitch:has('KeyS')-has('KeyW')+(mouseFlight?-mouseY:0),roll:has('KeyD')-has('KeyA')+(mouseFlight?mouseX:0),yaw:has('KeyE')-has('KeyQ'),throttle:has('ArrowUp')-has('ArrowDown'),boost:!!has('ShiftLeft','ShiftRight'),brake:!!has('Space')};
 }
+// Keep the exact restart pose across delayed room polls. A moving jet
+// can be outside the server's recovery radius by the time a poll returns.
+function queueRecovery(){
+  respawnPending={
+    position:world.aircraft.position.toArray(),
+    quaternion:world.aircraft.quaternion.toArray(),
+    progress:world.progress
+  };
+}
 async function networkTick(){
   if(networkPending||!network.room)return;networkPending=true;
   try{
-    const room=await network.tick(screen==='race'?'sync':'poll',screen==='race'?{position:world.aircraft.position.toArray(),quaternion:world.aircraft.quaternion.toArray(),speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:respawnPending}:{});
+    const sentRespawn=respawnPending;
+    const room=await network.tick(screen==='race'?'sync':'poll',screen==='race'?{
+      position:sentRespawn?.position??world.aircraft.position.toArray(),
+      quaternion:sentRespawn?.quaternion??world.aircraft.quaternion.toArray(),
+      speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:!!sentRespawn
+    }:{});
     if(!room)return;
-    respawnPending=false;
+    if(sentRespawn===respawnPending)respawnPending=null;
     if(screen==='room'){if(room.status==='racing'){closeModal();await startRace(true);}else if(!modalOpen&&lobbySignature()!==lastLobbySignature){settings={...room.settings,time:timeOfDay(room.settings.time)};if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);render();}}
     else if(screen==='race'){
       world.setRemotes(room.players,network.playerId);
       if(room.status==='lobby'){closeModal();world.returnToMenu();screen='room';resultsShown=false;render();}
       else {
         const me=room.players.find(p=>p.id===network.playerId);
-        if(me&&me.progress>world.progress){world.progress=me.progress;}
+        if(me&&sentRespawn&&me.progress!==sentRespawn.progress&&!me.finishedAt&&!respawnPending){
+          world.progress=me.progress;
+          world.spawn(false);
+          queueRecovery();
+        }else if(me&&me.progress>world.progress){world.progress=me.progress;}
         if(me?.finishedAt&&!resultsShown){world.finishedAt=me.finishedAt-network.clockOffset;showResults();}
       }
     }
@@ -267,7 +304,7 @@ document.addEventListener('click',async e=>{
         render();
         if(screen==='home')toast(`${courseById(id!).name} selected. Ready for quick flight.`);
         break;
-      case 'select-jet':selectedJet=id!;save('jet',selectedJet);world.setJet(selectedJet);render();break;
+      case 'select-jet':selectAircraft(id!);render();break;
       case 'race-options':optionsModal();break;
       case 'controls':controlsModal();break;case 'race-controls':controlsModal();break;
       case 'preferences':preferencesModal();break;
@@ -279,8 +316,10 @@ document.addEventListener('click',async e=>{
       case 'leave-room':await network.leave();navigate('home');break;
       case 'ready':await network.request('ready',{ready:!network.room?.players.find(p=>p.id===network.playerId)?.ready,jet:selectedJet});render();break;
       case 'start-online':await network.request('start');await startRace(true);break;
-      case 'room-jet':modal('CHOOSE YOUR AIRFRAME.',`<div class="room-jet-grid">${JETS.map(j=>`<button class="button ${j.id===selectedJet?'primary':'secondary'}" data-action="set-room-jet" data-id="${j.id}">${icon('plane')} ${j.name}</button>`).join('')}</div>`,true);break;
-      case 'set-room-jet':selectedJet=id!;save('jet',selectedJet);await network.request('ready',{ready:false,jet:selectedJet});closeModal();render();break;
+      case 'choose-aircraft':case 'room-jet':modal('CHOOSE YOUR AIRFRAME.',`<div class="room-jet-grid">${JETS.map(j=>`<button class="button ${j.id===selectedJet?'primary':'secondary'}" data-action="set-room-jet" data-id="${j.id}">${icon('plane')} ${j.name}</button>`).join('')}</div>`,true);break;
+      case 'set-room-jet':
+        if(screen==='room')await network.request('ready',{ready:false,jet:id});
+        selectAircraft(id!);closeModal();render();break;
       case 'pause':pauseBegan=Date.now();pauseMenu();break;case 'resume':resumeRace();break;
       case 'first-flight':save('seen-controls',true);world.startsAt=Date.now()+4000;world.lapStart=world.startsAt;world.paused=false;closeModal();break;
       case 'quit-race':await quitRace();break;case 'race-again':await startRace();break;
@@ -296,7 +335,7 @@ addEventListener('keydown',e=>{
   if(screen!=='race')return;
 
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.code))e.preventDefault();
-  keys.add(e.code);
+  if(!e.repeat)keys.add(e.code);
   if(!e.repeat){if(e.code==='KeyR')world.spawn();if(e.code==='KeyC')world.cameraMode=1-world.cameraMode;if(e.code==='KeyM'){mouseFlight=!mouseFlight;toast(`Mouse steering ${mouseFlight?'enabled':'disabled'}.`);}}
 });
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -321,10 +360,15 @@ setTimeout(async()=>{
     world.setQuality(quality);
     world.setLighting(settings);
     world.onGate=()=>{const el=document.getElementById('lap-notice');if(el){el.textContent=world.progress%20===0?'LAP COMPLETE':'CHECKPOINT';el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}};
-    world.onCrash=()=>toast('Terrain contact. Reset at your last checkpoint.');world.onRespawn=()=>{
-      if(online){const me=network.room?.players.find(p=>p.id===network.playerId);if(me&&me.progress<world.progress){const reserve=world.aircraft.stamina;world.progress=me.progress;world.spawn(false);world.aircraft.stamina=reserve;}}
-
-      respawnPending=true;
+    world.onRespawn=()=>{
+      keys.clear();mouseX=mouseY=0;
+      if(!online)return;
+      const me=network.room?.players.find(p=>p.id===network.playerId);
+      if(me&&me.progress!==world.progress){
+        world.progress=me.progress;
+        world.spawn(false);
+      }
+      queueRecovery();
     };
     render();requestAnimationFrame(frame);
     if(new URLSearchParams(location.search).has('room'))connectionModal(true);

@@ -208,6 +208,7 @@ export function makeJet(spec:JetSpec,accent=0xe7e9ed){
   const twin=spec.engines===2,stealth=spec.shape==='stealth';
   const finPair=twin&&spec.shape!=='canard'||spec.id==='lightning';
   const skin=paintedSkin(spec);
+  root.userData.wetness=skin.userData.wetness;
   const trim=metal(0x353d46,.48,.42);
   const enamel=metal(accent,.51,.21);
   const intake=metal(0x24272c,.84,.15);

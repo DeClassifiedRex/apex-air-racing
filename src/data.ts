@@ -63,8 +63,13 @@ export function clock(minutes:number) {
 export function cycleSpeed(value:unknown) {
   return CYCLE_SPEEDS.find(s=>s===value)??1;
 }
+export const WEATHER=['clear','cloudy','windy','rain','fog'] as const;
+export type Weather=typeof WEATHER[number];
+export function weatherOf(value:unknown):Weather {
+  return WEATHER.find(weather=>weather===value)??'clear';
+}
 export interface RaceSettings {
-  map:string; laps:number; bots:number; weather:'clear'|'cloudy'|'windy';
+  map:string; laps:number; bots:number; weather:Weather;
   time:number; dynamicTime:boolean; cycleSpeed:number;
   assist:boolean; collisions:boolean; maxPlayers:number;
 }

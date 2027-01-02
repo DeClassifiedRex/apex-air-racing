@@ -5,6 +5,9 @@ import { JETS, COURSES, DEFAULT_SETTINGS } from '../src/data';
 import { Aircraft, EMPTY_INPUT, crossedGate } from '../src/physics';
 import { readFileSync } from 'node:fs';
 import { createRoute, readTerrain } from '../src/terrain';
+import { recoveryPoint, spawnPoint } from '../src/routes';
+import { Approach } from '../src/approach';
+import { Rival } from '../src/rival';
 
 test('all airframes have equal budgets and none strictly dominates another',()=>{
   assert.equal(JETS.length,13);assert.equal(new Set(JETS.map(j=>j.id)).size,13);
@@ -44,6 +47,52 @@ test('gate detection counts only forward crossings through the aperture',()=>{
   assert.equal(crossedGate(new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,0),c,n),false);
 });
 const generateTerrain=(course:typeof COURSES[number])=>readTerrain(course,readFileSync('public/world/'+course.id+'.bin').buffer as ArrayBuffer);
+test('recovery gives a clear run-up before every gate, including lap rollover',()=>{
+  for(const course of COURSES){
+    const {route,sample,gates,gateDirections}=generateTerrain(course);
+    for(let progress=0;progress<=20;progress++){
+      const {position,direction,distance}=recoveryPoint(route,progress);
+      const target=gates[progress%20];
+      assert.ok(position.distanceTo(target)>1000,course.id+' gate '+progress);
+      assert.ok(position.y-sample(position.x,position.z)>100);
+      const guide=new Approach(route,distance);
+      const jet=new Aircraft(JETS[0]);
+      jet.reset(position,direction);
+      let reached=false;
+      for(let i=0;i<1200&&!reached;i++){
+        const prev=jet.position.clone();
+        jet.step(1/60,guide.controls(jet,EMPTY_INPUT),true,0);
+        const p=jet.position;
+        assert.ok(p.y>Math.max(3,sample(p.x,p.z))+5,course.id+' gate '+progress);
+        reached=crossedGate(prev,p,target,gateDirections[progress%20]);
+      }
+      assert.ok(reached,course.id+' gate '+progress);
+    }
+    assert.ok(spawnPoint(route,0).position.distanceTo(gates[0])<191);
+  }
+});
+test('rivals race the chosen airframe at a faster pace and cross gates in order',()=>{
+  for(const course of COURSES){
+    const {route,gates,gateDirections}=generateTerrain(course);
+    for(const [index,spec] of JETS.entries()){
+      const slot=index%7;
+      const rival=new Rival(route,spec,slot);
+      assert.equal(rival.spec,spec);
+      let elapsed=0;
+      while(rival.progress<20&&elapsed<150){
+        const prev=rival.position.clone(),gate=rival.progress;
+        rival.step(.05);
+        if(rival.progress!==gate){
+          assert.equal(rival.progress,gate+1);
+          assert.ok(crossedGate(prev,rival.position,gates[gate],gateDirections[gate]),course.id+' gate '+gate);
+        }
+        elapsed+=.05;
+      }
+      assert.equal(rival.progress,20);
+      assert.ok(route.getLength()/elapsed>186,course.id+' slot '+slot);
+    }
+  }
+});
 test('ten deterministic courses are closed, distinct, and have terrain clearance',()=>{
   assert.equal(COURSES.length,10);const signatures=new Set<string>();
   for(const c of COURSES){const data=generateTerrain(c),route=createRoute(c);assert.ok(route.getPointAt(0).distanceTo(route.getPointAt(1))<0.01);

@@ -3,6 +3,7 @@ import type { JetSpec } from './data';
 export interface FlightInput { pitch:number; roll:number; yaw:number; throttle:number; boost:boolean; brake:boolean; }
 export const EMPTY_INPUT:FlightInput={pitch:0,roll:0,yaw:0,throttle:0,boost:false,brake:false};
 const UP=new THREE.Vector3(0,1,0),FORWARD=new THREE.Vector3(0,0,-1),RIGHT=new THREE.Vector3(1,0,0);
+export function cruiseLimit(spec:JetSpec){return 210+(spec.speed-5)*6;}
 export class Aircraft {
   position=new THREE.Vector3();velocity=new THREE.Vector3();quaternion=new THREE.Quaternion();angular=new THREE.Vector3();
   stamina=100;throttle=0.72;boosting=false;gForce=1;stalled=false;speed=0;crashes=0;
@@ -31,7 +32,7 @@ export class Aircraft {
     const cl=THREE.MathUtils.clamp(0.3+alpha*4.2,-1.1,1.5)*(Math.abs(alpha)>stallAngle?0.35:1);
     const mass=9500,area=29;
     const lift=up.clone().addScaledVector(vhat,-up.dot(vhat)).normalize().multiplyScalar(q*area*cl/mass);
-    const top=210+(this.spec.speed-5)*6;
+    const top=cruiseLimit(this.spec);
     const dragCoefficient=0.019+0.065*cl*cl+(input.brake?0.12:0);
     const drag=vhat.clone().multiplyScalar(-q*area*dragCoefficient/mass);
     const accel=(8.7+this.spec.acceleration*0.6)*this.throttle*(this.boosting?1.65:1);

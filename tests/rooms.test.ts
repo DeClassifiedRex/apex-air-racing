@@ -4,10 +4,39 @@ import * as THREE from 'three';
 import { handleRoomRequest, MemoryStore, validateSettings } from '../server/rooms';
 import { DEFAULT_SETTINGS, courseById } from '../src/data';
 import { createRoute } from '../src/terrain';
+import { recoveryPoint } from '../src/routes';
 
 const request=(store:MemoryStore,body:unknown)=>handleRoomRequest(body,false,store);
 async function fixture(){const store=new MemoryStore();const response=await request(store,{action:'create',name:'Host',jet:'falcon',settings:{...DEFAULT_SETTINGS,bots:0}});return {store,host:response.body as any};}
 const auth=(p:any,code=p.room.code)=>({code,playerId:p.playerId,token:p.token});
+test('host can set rain or fog and choose a jet while the guest keeps their aircraft',async()=>{
+  const {store,host}=await fixture();
+  const guest=(await request(store,{action:'join',code:host.room.code,name:'Guest',jet:'raptor'})).body as any;
+  for(const weather of ['rain','fog']){
+    await request(store,{action:'settings',...auth(host),settings:{...DEFAULT_SETTINGS,weather},jet:'eagle'});
+    const result=await request(store,{action:'poll',...auth(guest)});
+    const room=(result.body as any).room;
+    assert.equal(room.settings.weather,weather);
+    assert.deepEqual(room.players.map((pilot:any)=>pilot.jet),['eagle','raptor']);
+  }
+});
+test('a recovery is accepted only at the server-selected position and earns no gate',async()=>{
+  const {store,host}=await fixture();
+  await request(store,{action:'start',...auth(host)});
+  const room=(await store.get(host.room.code))!;
+  room.startsAt=Date.now()-1000;
+  await store.cas(host.room.code,room.version,room);
+  const route=createRoute(courseById(room.settings.map));
+  const point=recoveryPoint(route,0).position;
+  const packet={action:'sync',...auth(host),respawn:true,quaternion:[0,0,0,1]};
+  const invalid=await request(store,{...packet,position:route.getPointAt(0).toArray()});
+  assert.deepEqual((invalid.body as any).room.players[0].position,room.players[0].position);
+  const valid=await request(store,{...packet,position:point.toArray()});
+  assert.deepEqual((valid.body as any).room.players[0].position,point.toArray());
+  assert.equal((valid.body as any).room.players[0].progress,0);
+  const repeated=await request(store,{...packet,position:point.clone().addScalar(5).toArray()});
+  assert.deepEqual((repeated.body as any).room.players[0].position,point.toArray());
+});
 test('host credentials stay private in every public pilot',async()=>{
   const {store,host}=await fixture();assert.ok(host.token);assert.equal(host.room.players[0].token,undefined);
   const joined=await request(store,{action:'join',code:host.room.code,name:'Guest',jet:'raptor'});const guest=joined.body as any;

@@ -41,8 +41,29 @@ const bloom=`
 const finish=`
   uniform sampler2D tDiffuse,velocityMap,glow;
   uniform float heat,heatTime;
+  uniform float rain,rainTime;
+  uniform vec2 rainDirection;
   uniform vec2 nozzle,pixel;
   varying vec2 vUv;
+  float dropHash(vec2 q){
+    vec3 p=fract(vec3(q.xyx)*.1031);
+    p+=dot(p,p.yzx+33.33);
+    return fract((p.x+p.y)*p.z);
+  }
+  float showers(vec2 uv,float layer){
+    vec2 pos=uv*vec2(pixel.y/pixel.x,1.);
+    pos.x+=pos.y*rainDirection.x;
+    pos.y+=rainTime*(1.3+layer*.64);
+    vec2 grid=pos*vec2(148.,8.)/(1.+layer*.52);
+    vec2 id=floor(grid);
+    float seed=dropHash(id+layer*13.);
+    vec2 center=vec2(.15+.7*seed,.22+.56*dropHash(id+11.));
+    vec2 d=fract(grid)-center;
+    float width=.065+.04*seed;
+    float tail=1.-smoothstep(.005,.09+seed*.17,abs(d.y));
+    float body=1.-smoothstep(width,width+.09,abs(d.x));
+    return body*tail*smoothstep(.67,.88,seed);
+  }
   void main(){
     vec2 p=vUv;
     if(heat>.001){
@@ -68,6 +89,11 @@ const finish=`
     col.r=mix(col.r,texture2D(tDiffuse,p+prism).r,edge*.45);
     col.b=mix(col.b,texture2D(tDiffuse,p-prism).b,edge*.45);
     col+=texture2D(glow,p).rgb*.115;
+    if(rain>.001){
+      float drops=showers(p,0.)*.45+showers(p+.17,1.)*.28+showers(p+.08,2.)*.16;
+      float visibility=smoothstep(1.5,18.,motion.z);
+      col+=rain*visibility*drops*vec3(.84,.9,1.)*(.22+.26*min(1.,col.g));
+    }
     float luma=dot(col,vec3(.2126,.7152,.0722));
     col=mix(vec3(luma),col,.97)*mix(vec3(.97,1.,1.035),vec3(1.035,1.,.975),smoothstep(.1,.9,luma));
     float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
@@ -93,6 +119,7 @@ export class FinishPass extends ShaderPass {
   constructor(private camera:T.PerspectiveCamera){
     super(new T.ShaderMaterial({uniforms:{
       tDiffuse:{value:null},velocityMap:{value:null},glow:{value:null},heat:{value:0},heatTime:{value:0},
+      rain:{value:0},rainTime:{value:0},rainDirection:{value:new T.Vector2()},
       nozzle:{value:new T.Vector2()},pixel:{value:new T.Vector2()}
     },vertexShader,fragmentShader:finish,depthWrite:false,depthTest:false}));
     this.uniforms.velocityMap.value=this.motionBuffer.texture;
@@ -106,6 +133,7 @@ export class FinishPass extends ShaderPass {
     this.uniforms.pixel.value.set(1/width,1/height);
     (this.bloomQuad.material as T.ShaderMaterial).uniforms.pixel.value.set(2/width,2/height);
   }
+  resetHistory(){this.initialized=false;}
   update(jet:T.Vector3,enabled:boolean){
     const u=this.velocityUniforms;
     this.matrix.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);

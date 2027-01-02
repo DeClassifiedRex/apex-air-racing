@@ -1,7 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { MathUtils } from 'three';
 import { COURSES, type Course } from '../src/data';
-import { cell, GRID, samples, terrainBytes, terrainFields, fbm, noise, createRoute } from '../src/terrain';
+import { cell, GRID, samples, terrainBytes, terrainFields, createRoute } from '../src/terrain';
+
+import { ridges,warped,terrace,volume,weather } from './geomorphology';
+import { bakeRelief } from './terrain-relief';
 
 const size=GRID+1;
 const droplets=1_000_000;
@@ -13,17 +16,11 @@ const peak=(x:number,z:number,cx:number,cz:number,rx:number,rz:number)=>Math.exp
 // at the regional scale before drainage and local sediment transport.
 function geology(c:Course,x:number,z:number) {
   const seed=c.seed;
-  const warpX=fbm(x/1820,z/1550,seed)-.5,warpZ=fbm(x/1590,z/1960,seed+77)-.5;
-  const u=x+warpX*830,v=z+warpZ*720;
-  const broad=fbm(u/2600,v/2350,seed+28);
-  let ridge=0,weight=1;
-  for(let j=0;j<6;j++) {
-    const k=2**j/1720;
-    const r=1-Math.abs(noise(u*k+37*j,v*k,seed+173+j)*2-1);
-    ridge+=r*r*weight*.46**j;
-    weight=clamp(r*1.9,.3,1);
-  }
-  const rough=fbm(u/430,v/360,seed+32)-.5;
+  const {x:u,z:v}=warped(x,z,seed,1790);
+  const warpX=(u-x)/830,warpZ=(v-z)/720;
+  const broad=clamp(.5+volume(u/2600,v/2350,.7,seed+28)*.31,0,1);
+  const ridge=.41+ridges(u/1720,v/1830,seed+173,5,1-broad)*.64;
+  const rough=ridges(u/430,v/360,seed+32,3,1-broad)*.56;
   const crag=.3+broad*.64+ridge*.41+rough*.19;
   const relief=clamp(crag,.1,1.7);
   let h=0;
@@ -96,6 +93,7 @@ function geology(c:Course,x:number,z:number) {
       break;
     }
   }
+  if(c.biome==='desert'||c.biome==='coastal')h+=terrace(u,h,v,seed+94,85)*.63;
   return lerp(h,-110,smoothstep(Math.max(Math.abs(x),Math.abs(z)),6200,7500));
 }
 
@@ -112,68 +110,6 @@ function drain(h:Float32Array) {
   }
   for(let i=0;i<samples;i++)h[i]-=Math.min(24,Math.log1p(flow[i])**1.7*.85);
   return flow;
-}
-
-// Bilinear splats conserve the suspended sediment. The erosion brush is
-// wider than the deposit footprint to avoid deep, single-cell pits.
-function erode(h:Float32Array, seed:number, flow:Float32Array) {
-  let state=seed;
-  const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
-  const brush:number[]=[];
-  for(let z=-2;z<=2;z++)for(let x=-2;x<=2;x++){
-    const weight=Math.max(0,2.25-Math.hypot(x,z));
-    if(weight)brush.push(x+z*size,weight);
-  }
-  const total=brush.reduce((s,v,i)=>i%2?s+v:s,0);
-  for(let j=1;j<brush.length;j+=2)brush[j]/=total;
-  const deposit=(i:number,u:number,v:number,amount:number)=>{
-    h[i]+=amount*(1-u)*(1-v);h[i+1]+=amount*u*(1-v);
-    h[i+size]+=amount*(1-u)*v;h[i+size+1]+=amount*u*v;
-  };
-  const sample=(i:number,u:number,v:number)=>lerp(lerp(h[i],h[i+1],u),lerp(h[i+size],h[i+size+1],u),v);
-  for(let k=0;k<droplets;k++){
-    let x=3+random()*(GRID-6),z=3+random()*(GRID-6);
-    let dx=0,dz=0,water=1,speed=1,sediment=0;
-    for(let age=0;age<30;age++){
-      const ix=x|0,iz=z|0,i=ix+iz*size,u=x-ix,v=z-iz;
-      const here=sample(i,u,v);
-      flow[i]+=water;
-      dx=dx*.3-lerp(h[i+1]-h[i],h[i+size+1]-h[i+size],v)*.7;
-      dz=dz*.3-lerp(h[i+size]-h[i],h[i+size+1]-h[i+1],u)*.7;
-      const length=Math.sqrt(dx*dx+dz*dz);
-      if(length<.001||here<0||age===29){deposit(i,u,v,sediment);break;}
-      dx/=length;dz/=length;x+=dx;z+=dz;
-      if(x<3||z<3||x>GRID-3||z>GRID-3){deposit(i,u,v,sediment);break;}
-      const drop=here-sample((x|0)+(z|0)*size,x-(x|0),z-(z|0));
-      const capacity=Math.max(.05,drop)*speed*water*.3;
-      if(drop<0||sediment>capacity){
-        const amount=drop<0?Math.min(-drop,sediment):(sediment-capacity)*.32;
-        deposit(i,u,v,amount);
-        sediment-=amount;
-      }else{
-        const amount=Math.min(drop*.21,(capacity-sediment)*.18,3.1);
-        for(let j=0;j<brush.length;j+=2)h[i+brush[j]]-=amount*brush[j+1];
-        sediment+=amount;
-      }
-      speed=Math.sqrt(Math.max(.05,speed*speed+drop*9.81/cell));
-      water*=.955;
-    }
-  }
-}
-function stabilize(h:Float32Array,c:Course) {
-  const talus = c.biome==='desert'||c.biome==='coastal'?1.55:.94;
-  const delta=new Float32Array(samples);
-  for(let pass=0;pass<13;pass++){
-    delta.fill(0);
-    for(let z=1;z<GRID;z++)for(let x=1;x<GRID;x++){
-      const i=z*size+x;
-      let low=i;
-      for(const j of [i-1,i+1,i-size,i+size])if(h[j]<h[low])low=j;
-      const move=Math.max(0,h[i]-h[low]-talus*cell)*.18;
-      delta[i]-=move;delta[low]+=move;
-    }
-    for(let i=0;i<samples;i++)h[i]+=delta[i];
-  }
 }
 
 function corridor(c:Course,h:Float32Array) {
@@ -195,7 +131,7 @@ function corridor(c:Course,h:Float32Array) {
   for(let i=0;i<samples;i++){
     if(!Number.isFinite(ceiling[i]))continue;
     const x=i%size,z=Math.floor(i/size);
-    const floor=ceiling[i]+(fbm(x/17,z/17,c.seed+41)-.5)*75;
+    const floor=ceiling[i]+volume(x/17,z/17,.5,c.seed+41)*35;
     const cut=Math.max(0,h[i]-floor);
     h[i]-=cut;
     if(cut>0)h[i]-=Math.min(cut*.045,26);
@@ -211,8 +147,8 @@ function bake(c:Course) {
     h[z*size+x]=geology(c,(x-GRID/2)*cell,(z-GRID/2)*cell);
   }
   const flow=drain(h);
-  erode(h,c.seed,flow);
-  stabilize(h,c);
+  weather({heights:h,seed:c.seed,spacing:cell,size,flow,droplets,
+    talus:c.biome==='desert'||c.biome==='coastal'?1.55:.94});
   corridor(c,h);
   for(let i=0;i<samples;i++){
     const x=i%size,z=Math.floor(i/size);
@@ -224,8 +160,8 @@ function bake(c:Course) {
     data.slope[i]=byte(1-up);
     data.curvature[i]=byte((l+r+u+d-4*h[i])/100+.5);
     data.flow[i]=byte(Math.log1p(flow[i])/8);
-    data.moisture[i]=byte(Math.log1p(flow[i])*.11+fbm(x/35,z/35,c.seed)*.36);
-    data.masks[i*2]=byte(fbm(x/24,z/24,c.seed+33));
+    data.moisture[i]=byte(Math.log1p(flow[i])*.11+(.5+volume(x/35,z/35,.5,c.seed)*.5)*.36);
+    data.masks[i*2]=byte(.5+volume(x/24,z/24,.5,c.seed+33)*.5);
     data.masks[i*2+1]=byte(smoothstep(up,.63,.91)*smoothstep(h[i],0,80));
   }
   for(const step of [2,4]){
@@ -234,6 +170,7 @@ function bake(c:Course) {
       level[z*(GRID/step+1)+x]=h[(z*size+x)*step];
   }
   writeFileSync('public/world/'+c.id+'.bin',new Uint8Array(buffer));
+  bakeRelief(c);
   const row={id:c.id,seed:c.seed,resolution:size,metresPerCell:cell,droplets,bytes:terrainBytes,
     durationMs:Math.round(performance.now()-start),min:Math.round(Math.min(...data.lod[2])),max:Math.round(Math.max(...data.lod[2]))};
   console.log(JSON.stringify(row));
@@ -244,4 +181,3 @@ const selected=process.argv[2];
 const previous=selected?JSON.parse(readFileSync('public/world/bake.json','utf8')):[];
 const stats=COURSES.map((course,i)=>!selected||selected===course.id?bake(course):previous[i]);
 writeFileSync('public/world/bake.json',JSON.stringify(stats,null,2));
-

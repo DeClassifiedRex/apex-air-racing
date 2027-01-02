@@ -11,10 +11,6 @@ export function noise(x:number,y:number,seed:number) {
   u=u*u*(3-2*u);v=v*v*(3-2*v);
   return mix(mix(hash(ix,iy,seed),hash(ix+1,iy,seed),u),mix(hash(ix,iy+1,seed),hash(ix+1,iy+1,seed),u),v);
 }
-export function fbm(x:number,y:number,seed:number) {
-  let v=0,a=0.5;
-  for(let i=0;i<6;i++){v+=noise(x,y,seed+i*7)*a;x=x*2.03+7.1;y=y*2.03+3.7;a*=0.5;}return v;
-}
 import { createRoute, type Circuit } from './routes';
 export { createRoute };
 export const cell = WORLD_SIZE / GRID;
@@ -92,15 +88,16 @@ export function heightTexture(data:TerrainData) {
 
 // Sweep toward the light. Each row receives the previous row's projected
 // skyline, so a peak can cast shadows across the entire world in linear time.
-export const shadowSize=GRID/4+1;
-export function updateTerrainShadows(data:TerrainData,texture:THREE.DataTexture,direction:THREE.Vector3) {
+export const shadowSize=GRID*2+1;
+export function updateTerrainShadows(heights:Float32Array,texture:THREE.DataTexture,direction:THREE.Vector3) {
   const pixels=texture.image.data as Uint8Array;
   const horizontal=Math.max(.001,Math.hypot(direction.x,direction.z));
   const majorX=Math.abs(direction.x)>Math.abs(direction.z);
   const major=majorX?direction.x:direction.z,minor=majorX?direction.z:direction.x;
   const step=minor/Math.max(.001,Math.abs(major));
-  const fall=direction.y*cell*4/Math.max(.001,Math.abs(major));
-  const h=data.lod[2];
+  const fall=direction.y*cell/2/Math.max(.001,Math.abs(major));
+  const softness=1.5+4*horizontal;
+  const stride=GRID*4+1;
   let last=new Float32Array(shadowSize).fill(-1e5),next=new Float32Array(shadowSize);
   for(let row=0;row<shadowSize;row++){
     const a=major>0?shadowSize-1-row:row;
@@ -109,12 +106,11 @@ export function updateTerrainShadows(data:TerrainData,texture:THREE.DataTexture,
       const other=THREE.MathUtils.clamp(b+step,0,shadowSize-1);
       const p=Math.floor(other);
       const horizon=THREE.MathUtils.lerp(last[p],last[Math.min(p+1,shadowSize-1)],other-p)-fall;
-      const softness=14+32*horizontal;
-      pixels[i]=Math.round(255*THREE.MathUtils.smoothstep(h[i]-horizon,-softness,softness));
-      next[b]=Math.max(horizon,h[i]);
+      const height=heights[2*(majorX?b*stride+a:a*stride+b)];
+      pixels[i*4+3]=Math.round(255*THREE.MathUtils.smoothstep(height-horizon,-softness,softness));
+      next[b]=Math.max(horizon,height);
     }
     [last,next]=[next,last];
   }
   texture.needsUpdate=true;
 }
-
