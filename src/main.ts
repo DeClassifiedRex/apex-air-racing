@@ -231,12 +231,17 @@ function getInput():FlightInput {
   const has=(...k:string[])=>k.some(v=>keys.has(v))?1:0;
   return {pitch:has('KeyS')-has('KeyW')+(mouseFlight?-mouseY:0),roll:has('KeyD')-has('KeyA')+(mouseFlight?mouseX:0),yaw:has('KeyE')-has('KeyQ'),throttle:has('ArrowUp')-has('ArrowDown'),boost:!!has('ShiftLeft','ShiftRight'),brake:!!has('Space')};
 }
+// Individual finishers still sync until the server marks the whole room finished.
+function syncingRace(){
+  return screen==='race'&&network.room?.status!=='finished';
+}
 async function networkTick(){
   if(networkPending||!network.room)return;networkPending=true;
   try{
-    const room=await network.tick(screen==='race'?'sync':'poll',screen==='race'?{position:world.aircraft.position.toArray(),quaternion:world.aircraft.quaternion.toArray(),speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:respawnPending}:{});
+    const sync=syncingRace();
+    const room=await network.tick(sync?'sync':'poll',sync?{position:world.aircraft.position.toArray(),quaternion:world.aircraft.quaternion.toArray(),speed:world.aircraft.speed,stamina:world.aircraft.stamina,respawn:respawnPending}:{});
     if(!room)return;
-    respawnPending=false;
+    if(sync)respawnPending=false;
     if(screen==='room'){if(room.status==='racing'){closeModal();await startRace(true);}else if(!modalOpen&&lobbySignature()!==lastLobbySignature){settings={...room.settings,time:timeOfDay(room.settings.time)};if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));world.setLighting(settings);render();}}
     else if(screen==='race'){
       world.setRemotes(room.players,network.playerId);
@@ -331,5 +336,5 @@ setTimeout(async()=>{
   }catch(err){console.error(err);app.innerHTML=`<div class="webgl-error"><h1>AIRSPACE UNAVAILABLE.</h1><p>Your browser could not initialize WebGL 2. Enable hardware acceleration and reload in a current desktop browser.</p><button class="button primary" onclick="location.reload()">TRY AGAIN</button></div>`;}
 },50);
 // Heartbeats continue when a room tab is in the background; animation frames may pause.
-setInterval(()=>{const now=performance.now();if(network.room&&now-lastNetwork>(screen==='race'?200:950)){lastNetwork=now;void networkTick();}},100);
+setInterval(()=>{const now=performance.now();if(network.room&&now-lastNetwork>(syncingRace()?200:950)){lastNetwork=now;void networkTick();}},100);
 
