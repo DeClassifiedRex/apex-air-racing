@@ -104,13 +104,13 @@ export class FlightWorld {
   }
   private routePreview!:ReturnType<typeof routeInfo>;
   private loadVersion=0;
-  static async create(canvas:HTMLCanvasElement) {
+  static async create(canvas:HTMLCanvasElement,course?:Course) {
     const world=new FlightWorld(canvas);
     const noise=await fetch('/world/clouds.bin').then(r=>r.arrayBuffer());
     world.air=new AtmospherePass(world.camera,new Uint8Array(noise));
     world.composer.addPass(world.air);
     world.composer.addPass(world.motion);
-    await world.loadCourse(world.course);
+    await world.loadCourse(course??world.course);
     world.setJet('falcon');
     world.camera.position.copy(world.menuOrigin).add(new THREE.Vector3(17,6,21));
     return world;

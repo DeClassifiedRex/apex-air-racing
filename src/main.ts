@@ -351,12 +351,12 @@ function frame(now:number){
 app.innerHTML=`<div class="loading-screen"><span class="brand-mark">▲</span><strong>APEX</strong><span>PREPARING YOUR AIRSPACE</span><i></i></div>`;
 setTimeout(async()=>{
   try{
-    world=await FlightWorld.create(document.querySelector<HTMLCanvasElement>('#world')!);
+    world=await FlightWorld.create(document.querySelector<HTMLCanvasElement>('#world')!,courseById(settings.map));
     world.setJet(selectedJet);
     world.dynamicFov=dynamicFov;
     world.motionBlur=motionBlur;
     world.clouds=clouds;
-    if(settings.map!=='alpine')await world.loadCourse(courseById(settings.map));
+    if(world.course.id!==settings.map)await world.loadCourse(courseById(settings.map));
     world.setQuality(quality);
     world.setLighting(settings);
     world.onGate=()=>{const el=document.getElementById('lap-notice');if(el){el.textContent=world.progress%20===0?'LAP COMPLETE':'CHECKPOINT';el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}};
