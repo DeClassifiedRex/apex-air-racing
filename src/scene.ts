@@ -54,6 +54,51 @@ const skyFragment=`
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
+const probeWidth=128,probeHeight=64;
+const longitudes=Array.from({length:probeWidth},(_,x)=>{
+  const lon=(x+.5)/probeWidth*Math.PI*2-Math.PI;
+  return {cos:Math.cos(lon),sin:Math.sin(lon)};
+});
+const latitudes=Array.from({length:probeHeight},(_,y)=>{
+  const lat=(y+.5)/probeHeight*Math.PI-Math.PI/2;
+  const altitude=Math.sin(lat);
+  return {altitude,cos:Math.cos(lat),blend:Math.sqrt(Math.abs(altitude))};
+});
+const toHalf=THREE.DataUtils.toHalfFloat;
+const glintLimit=Math.pow(.8,140)*3.5;
+
+function reflectionPixels(haze:THREE.Color,sky:THREE.Color,ground:THREE.Color,sun:THREE.Vector3,light:THREE.Color){
+  const pixels=new Uint16Array(probeWidth*probeHeight*4);
+  const color=new THREE.Color(),alpha=toHalf(1);
+  const horizontal=Math.hypot(sun.x,sun.z);
+  for(let y=0;y<probeHeight;y++){
+    const {altitude,cos,blend}=latitudes[y];
+    color.copy(haze).lerp(altitude>0?sky:ground,blend);
+    const r=toHalf(color.r),g=toHalf(color.g),b=toHalf(color.b);
+    // Skip faint glints only if even the brightest one below the cutoff
+    // leaves all three half-float channels unchanged.
+    const canSkip=toHalf(color.r+light.r*glintLimit)===r &&
+      toHalf(color.g+light.g*glintLimit)===g && toHalf(color.b+light.b*glintLimit)===b;
+    const rowIsFlat=canSkip && altitude*sun.y+cos*horizontal<.8;
+    for(let x=0;x<probeWidth;x++){
+      const i=(y*probeWidth+x)*4;
+      pixels[i]=r;
+      pixels[i+1]=g;
+      pixels[i+2]=b;
+      pixels[i+3]=alpha;
+      if(rowIsFlat)continue;
+      const lon=longitudes[x];
+      const dot=lon.cos*cos*sun.x+altitude*sun.y+lon.sin*cos*sun.z;
+      if(canSkip&&dot<.8)continue;
+      const glint=Math.pow(Math.max(0,dot),140)*3.5;
+      pixels[i]=toHalf(color.r+light.r*glint);
+      pixels[i+1]=toHalf(color.g+light.g*glint);
+      pixels[i+2]=toHalf(color.b+light.b*glint);
+    }
+  }
+  return pixels;
+}
+
 interface Bot { name:string; mesh:THREE.Group; t:number; progress:number; speed:number; finishedAt:number|null; lane:number; }
 export interface RaceSnapshot { speed:number; altitude:number; stamina:number; boosting:boolean; gForce:number; throttle:number; stalled:boolean; progress:number; lap:number; gateDistance:number; elapsed:number; countdown:number; finished:boolean; place:number; total:number; pilots:{name:string;progress:number;time:number|null;self:boolean}[]; wrongWay:boolean; }
 
@@ -180,25 +225,9 @@ export class FlightWorld {
     // Bake a small linear sky and ground probe only when the light changes.
 
     const sky=this.sky.material.uniforms;
-    const width=128,height=64;
-    const pixels=new Uint16Array(width*height*4);
-    const color=new THREE.Color(),direction=new THREE.Vector3(),glint=new THREE.Color();
-    const ground=new THREE.Color(this.course.rock).multiplyScalar((.15+.5*(1-sky.night.value)));
-    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-      const latitude=(y+.5)/height*Math.PI-Math.PI/2;
-      const lon=(x+.5)/width*Math.PI*2-Math.PI;
-      direction.set(Math.cos(lon)*Math.cos(latitude),Math.sin(latitude),Math.sin(lon)*Math.cos(latitude));
-      const altitude=direction.y;
-      color.copy(sky.hazeColor.value).lerp(altitude>0?sky.skyColor.value:ground,Math.min(1,Math.sqrt(Math.abs(altitude))));
-      const dot=Math.max(0,direction.dot(sky.sunDir.value));
-      color.add(glint.copy(sky.sunlight.value).multiplyScalar(Math.pow(dot,140)*3.5));
-      const i=(y*width+x)*4;
-      pixels[i]=THREE.DataUtils.toHalfFloat(color.r);
-      pixels[i+1]=THREE.DataUtils.toHalfFloat(color.g);
-      pixels[i+2]=THREE.DataUtils.toHalfFloat(color.b);
-      pixels[i+3]=THREE.DataUtils.toHalfFloat(1);
-    }
-    const panorama=new THREE.DataTexture(pixels,width,height,THREE.RGBAFormat,THREE.HalfFloatType);
+    const ground=new THREE.Color(this.course.rock).multiplyScalar(.15+.5*(1-sky.night.value));
+    const pixels=reflectionPixels(sky.hazeColor.value,sky.skyColor.value,ground,sky.sunDir.value,sky.sunlight.value);
+    const panorama=new THREE.DataTexture(pixels,probeWidth,probeHeight,THREE.RGBAFormat,THREE.HalfFloatType);
     panorama.mapping=THREE.EquirectangularReflectionMapping;
     panorama.needsUpdate=true;
     this.environment=this.reflections.fromEquirectangular(panorama,this.environment);
