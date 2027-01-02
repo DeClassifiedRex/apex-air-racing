@@ -12,29 +12,6 @@ export function landmarks(course:Course,terrain:TerrainData,night:{value:number}
   const box=new T.BoxGeometry();
   const stone=rocks.cliff;
   const floe=stone;
-  const windowMat=new T.MeshStandardMaterial({roughness:.32,metalness:.42});
-  windowMat.onBeforeCompile=shader=>{
-    shader.uniforms.darkness=night;
-    shader.vertexShader='varying vec3 facade;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      facade=(instanceMatrix*vec4(position,1.)).xyz;
-    `);
-    shader.fragmentShader='varying vec3 facade; uniform float darkness;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
-      #include <color_fragment>
-      vec2 coord=vec2(facade.x+facade.z,facade.y)/vec2(5.,4.2);
-      vec2 panel=fract(coord);
-      float pane=smoothstep(.08,.16,panel.x)*smoothstep(.18,.27,panel.y);
-      pane*=1.-smoothstep(.78,.91,panel.x);
-      float light=fract(sin(dot(floor(coord),vec2(91.7,21.2)))*435.1);
-      float distant=smoothstep(.45,1.8,length(fwidth(coord)));
-      pane=mix(pane,.56,distant);
-      light=mix(smoothstep(.62,.82,light),.14,distant);
-      diffuseColor.rgb*=mix(vec3(.57),vec3(.29,.48,.63),pane);
-    `).replace('#include <emissivemap_fragment>',`
-      #include <emissivemap_fragment>
-      totalEmissiveRadiance+=vec3(1.,.78,.49)*darkness*pane*light*1.25;
-    `);
-  };
   const concrete=new T.MeshStandardMaterial({color:0x96928b,roughness:.91});
   const lights=new T.MeshBasicMaterial({color:0xffdb93});
   const slate=rocks.stone;
@@ -50,33 +27,6 @@ export function landmarks(course:Course,terrain:TerrainData,night:{value:number}
     items.push({matrix:dummy.matrix.clone(),color:new T.Color(tint)});
     pieces.set(mat,items);
   };
-  if(course.id==='metro'){
-    for(let i=-26;i<=26;i++)for(let j=-21;j<=16;j++){
-      const x=i*140,z=j*140,base=terrain.sample(x,z);
-      if(base<5||Math.abs(x+700)<310||Math.abs(z+930)<120)continue;
-      const core=Math.exp(-((x/1850)**2+((z+750)/1400)**2));
-      const h=28+hash(i,j,12)**2*(80+core*440);
-      const w=50+hash(i,j,32)*52,d=56+hash(i,j,44)*54;
-      const height=safe(x,z,base+h+21,80)?h:Math.min(48,h);
-      const tint=[0xb3b8c4,0x758594,0xb6aaa4,0x929fa6][Math.floor(hash(i,j,59)*4)];
-      build(windowMat,x,base+height/2,z,w,height+4,d,tint);
-      build(concrete,x,base+height+1,z,w+2,3,d+2);
-      if(height>140)build(concrete,x,base+height+10,z,w*.45,16,d*.56);
-      if(height>200)build(lights,x,base+height+20,z,3,4,3);
-    }
-    for(let i=-25;i<=25;i++){
-      const x=i*130;
-      build(concrete,x,54,-930,130,8,92,0x636973);
-      build(concrete,x,25,-930,14,55,15);
-      for(const side of [-1,1])build(lights,x,61,-930+side*43,4,3,5);
-    }
-    for(let i=-12;i<14;i++){
-      const z=i*130;
-      build(concrete,-700,32,z,74,7,130,0x767c84);
-      build(concrete,-700,5,z,14,55,12);
-      build(lights,-735,37,z,4,3,6);
-    }
-  }
   if(course.id==='monsoon'){
     for(let i=-8;i<=6;i++){
       const x=i*132;
@@ -110,9 +60,7 @@ export function landmarks(course:Course,terrain:TerrainData,night:{value:number}
   group.userData.update=()=>{lights.color.setRGB(1,.78,.46).multiplyScalar(.4+night.value*3)};
   group.userData.dispose=()=>{
     box.dispose();
-    for(const mat of [windowMat,concrete,lights,ice])mat.dispose();
+    for(const mat of [concrete,lights,ice])mat.dispose();
   };
   return group;
 }
-
-

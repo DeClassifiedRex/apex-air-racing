@@ -1,6 +1,7 @@
 import type { Course } from './data';
 import { hash, noise, landscape, type TerrainData } from './terrain';
 import { elevation } from './relief';
+import { park as cityPark, cityBounds } from './city-plan';
 
 export type Kind='rock'|'pine'|'fir'|'broadleaf'|'palm'|'shrub'|'fern'|'grass'|'fallen';
 export interface Placement {
@@ -74,11 +75,9 @@ export function populate(course:Course,data:TerrainData,heights:Float32Array,
     const exposure=1-hollow;
     const angle=r(5)*Math.PI*2;
     const tint=.71+.56*r(6);
-    const urban=city&&Math.abs(x)<3800&&Math.abs(z+300)<3000;
-    const park=urban&&Math.abs(x+700)<275&&Math.abs(x+700)>54&&Math.abs(z+930)>130;
-    if(urban&&!park&&Math.min(Math.abs(x%140),Math.abs(z%140))<28)continue;
-    const street=urban&&Math.abs(Math.abs(x-Math.round(x/140)*140)-18)<4&&Math.abs(z-Math.round(z/140)*140)>23;
-    if(urban&&!park&&!street)continue;
+    const urban=city&&cityBounds(x,z);
+    const park=urban&&cityPark(x,z)&&Math.abs(z+930)>60;
+    if(urban&&!park)continue;
     const talus=steep>.28&&steep<1.4&&hollow>.45;
     const shore=y<36;
     const rockChance=(.006+.036*patch**2+.07*Number(talus)+.046*Number(shore)+flow*.014)*landscape.rockDensity;
@@ -97,12 +96,12 @@ export function populate(course:Course,data:TerrainData,heights:Float32Array,
     const zone=cluster+.24*(wet-.5)+.12*(hollow-.5)-.16*steep-.11*exposure;
     const density=id==='fjord'?.76:biome==='island'?.8:biome==='coastal'?.3:.59;
     const stand=zone>(biome==='island'?.43:.54)&&r(31)<density*landscape.treeDensity;
-    if((forest&&stand)||park||street||(arid&&r(32)<.0014&&wet>.45)){
+    if((forest&&stand)||park||(arid&&r(32)<.0014&&wet>.45)){
       const species=biome==='island'?(y<70&&r(33)<.55?'palm':'broadleaf'):
         biome==='alpine'?(r(33)<.56?'pine':'fir'):
         biome==='forest'?(r(33)<.38?'broadleaf':r(33)<.74?'fir':'pine'):'broadleaf';
       const age=.55+r(34)*.7;
-      const h=(species==='palm'?15:species==='broadleaf'?13:23)*age*(arid?.46:1)*(park||street?.8:1);
+      const h=(species==='palm'?15:species==='broadleaf'?13:23)*age*(arid?.46:1)*(park?.8:1);
       const w=h*(species==='broadleaf'?.85:species==='palm'?.58:.54);
       add(species,x,z,w,h,w,angle,0,tint,dx,dz);
       if(r(35)<.013)add('fallen',x+5,z,h*.66,h*.035,h*.04,angle,0,tint,dx,dz);

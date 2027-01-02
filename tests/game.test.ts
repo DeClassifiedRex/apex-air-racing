@@ -8,6 +8,7 @@ import { createRoute, readTerrain } from '../src/terrain';
 import { recoveryPoint, spawnPoint } from '../src/routes';
 import { Approach } from '../src/approach';
 import { Rival } from '../src/rival';
+import { cityPlan, radius, streetLevel } from '../src/city-plan';
 
 test('all airframes have equal budgets and none strictly dominates another',()=>{
   assert.equal(JETS.length,13);assert.equal(new Set(JETS.map(j=>j.id)).size,13);
@@ -107,6 +108,23 @@ test('rivals race the chosen airframe at a faster pace and cross gates in order'
       }
       assert.equal(rival.progress,20);
       assert.ok(route.getLength()/elapsed>186,course.id+' slot '+slot);
+    }
+  }
+});
+test('Metropolitan towers leave the ordered racing line and gate rims clear',()=>{
+  const course=COURSES.find(c=>c.id==='metro')!;
+  const terrain=generateTerrain(course);
+  const {buildings}=cityPlan(terrain);
+  assert.ok(buildings.some(b=>b.height>400));
+  assert.ok(new Set(buildings.map(b=>b.angle)).size>20);
+  const route=terrain.route;
+  const samples=route.getSpacedPoints(Math.ceil(route.getLength()/8));
+  for(const b of buildings){
+    const top=streetLevel+b.height;
+    const reach=radius(b)+160;
+    for(const p of samples){
+      if(p.y>top+160)continue;
+      assert.ok((p.x-b.x)**2+(p.z-b.z)**2>reach**2,'Tower in the flight corridor');
     }
   }
 });

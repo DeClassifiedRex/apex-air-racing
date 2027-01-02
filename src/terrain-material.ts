@@ -57,6 +57,7 @@ const projection=`
   uniform vec3 waterSun;
   uniform vec2 contactCenter;
   uniform float cloudTime,coverage,snowLine,biome,treeLine,wetness;
+  uniform float cityNight;
   uniform vec3 stoneTint,groundTint;
   varying vec3 land,landNormal,landMasks;
   struct Surface { vec3 color; vec3 slope; float rough; float height; float ao; };
@@ -205,16 +206,14 @@ const ground=`
     snow=.55*smoothstep(.2,.63,wet+variation*.4)*(1.-rock);
     result.color*=mix(vec3(.83,.9,1.),vec3(1.52,.93,.73),smoothstep(.08,.63,variation));
   }
+  vec3 streetLight=vec3(0.);
   if(biome==5.){
-    vec2 blocks=abs(mod(pos+70.,140.)-70.);
-    float road=1.-smoothstep(9.,11.,min(blocks.x,blocks.y));
-    float district=1.-smoothstep(3150.,3900.,max(abs(land.x),abs(land.z+350.)));
-    snow=road*district;
-    float pavement=1.-smoothstep(12.,16.,min(blocks.x,blocks.y));
-    float park=1.-smoothstep(250.,290.,abs(land.x+700.));
-    result.color=mix(result.color,gravel.color*.58,district*.74*(1.-park));
-    result.color=mix(result.color,vec3(.27,.25,.22),pavement*district);
-    cap.color*=.28;
+    vec4 street=texture2D(capColor,pos/vec2(8192.,6144.)+.5);
+    float district=(1.-smoothstep(3650.,3800.,abs(pos.x)))*
+                   (1.-smoothstep(2850.,3000.,abs(pos.y+300.)))*smoothstep(4.,12.,land.y);
+    snow=0.;
+    result.color=mix(result.color,street.rgb*(.85+grains.a*.38),district);
+    streetLight=street.a*district*cityNight*vec3(.86,.44,.16);
   }
   if(biome==0.&&land.y>treeLine)result=blendSurface(result,gravel,smoothstep(treeLine,treeLine+180.,land.y)*.68);
   snow=clamp(snow+maskNoise*1.1*snow*(1.-snow)*4.,0.,1.);
@@ -264,6 +263,7 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
     Object.assign(shader.uniforms,{
       contactMap:material.userData.contactMap,contactCenter:material.userData.contactCenter,
       waterSun:material.userData.waterSun,
+      cityNight:material.userData.cityNight??{value:0},
       cloudTime,coverage,wetness:material.userData.wetness,biome:{value:index},
       stoneTint:material.userData.stoneTint,
       groundTint:{value:course.biome==='desert'?new T.Vector3(1.43,1.02,.68):course.biome==='arctic'?new T.Vector3(1.,1.,1.1):new T.Vector3(.62,1.19,.74)},
@@ -272,7 +272,7 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
     });
     shader.uniforms.regionDetail={value:library.landforms};
     ['stone','soil','gravel','wet','cap'].forEach((name,i)=>{
-      shader.uniforms[name+'Color']={value:library.layers[i].color};
+      shader.uniforms[name+'Color']={value:name==='cap'&&material.userData.streets?material.userData.streets:library.layers[i].color};
       shader.uniforms[name+'Detail']={value:library.layers[i].detail};
     });
     shader.vertexShader=reliefVertex+shader.vertexShader.replace('#include <begin_vertex>',
@@ -301,6 +301,7 @@ export function terrainMaterial(course:Course,library:Awaited<ReturnType<typeof 
         reflectedLight.directSpecular*=sunlight;
         reflectedLight.indirectDiffuse*=ao;
         reflectedLight.indirectSpecular*=ao;
+        reflectedLight.indirectDiffuse+=streetLight;
         float wash=(1.-smoothstep(.5,8.,land.y))*smoothstep(.15,.95,1.-axis.y);
         float lightPattern=texture2D(regionDetail,land.xz/21.+cloudTime*vec2(.012,.007)).a;
         reflectedLight.indirectDiffuse+=diffuseColor.rgb*waterSun*wash*sunlight*lightPattern*vec3(.022,.062,.078);
