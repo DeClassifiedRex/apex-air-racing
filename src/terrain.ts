@@ -74,7 +74,8 @@ export function loadTerrain(course:Course) {
     if(!response.ok)throw Error('Terrain unavailable for '+course.name);
     return response.arrayBuffer();
   }).then(buffer=>readTerrain(course,buffer)).catch(error=>{
-    cache.delete(course.id);
+    // An evicted request can fail after a newer load of the same course.
+    if(cache.get(course.id)===pending)cache.delete(course.id);
     throw error;
   });
   cache.set(course.id,pending);
