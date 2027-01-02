@@ -150,25 +150,42 @@ export function landscapeMesh(course:Course,data:TerrainData){
   const root=new T.Group();
   const material=terrainMaterial(course,data);
   const tiles:{mesh:T.Mesh,levels:T.BufferGeometry[],center:T.Vector3}[]=[];
+  // Only the grid topology and UVs are common to all tiles at a given LOD.
+  const templates=[1,2,4].map(step=>{
+    const segments=tile/step;
+    const plane=new T.PlaneGeometry(tile*cell,tile*cell,segments,segments);
+    return {index:plane.index!,uv:plane.attributes.uv};
+  });
   const build=(tx:number,tz:number,step:number)=>{
     const segments=tile/step;
-    const geo=new T.PlaneGeometry(tile*cell,tile*cell,segments,segments);
-    geo.rotateX(-Math.PI/2);
-    const positions=geo.attributes.position;
-    const masks=new Float32Array(positions.count*3);
-    const relief=new Float32Array(positions.count);
-    const normals=new Float32Array(positions.count*3);
-    const level=data.lod[step===1?0:step/2];
+    const lod=step===1?0:step/2;
+    const template=templates[lod];
+    const geo=new T.BufferGeometry();
+    geo.setIndex(template.index.clone());
+    geo.setAttribute('uv',template.uv.clone());
+    const count=(segments+1)**2;
+    const positions=new Float32Array(count*3);
+    const masks=new Float32Array(count*3);
+    const relief=new Float32Array(count);
+    const normals=new Float32Array(count*3);
+    const level=data.lod[lod];
     const width=GRID/step+1;
-    for(let j=0;j<positions.count;j++){
+    for(let j=0;j<count;j++){
       const a=j%(segments+1),b=Math.floor(j/(segments+1));
       const x=tx*tile+a*step,z=tz*tile+b*step;
       const i=z*(GRID+1)+x;
       const height=level[(z/step)*width+x/step];
-      positions.setXYZ(j,(x-GRID/2)*cell,height,(z-GRID/2)*cell);
+      const offset=j*3;
+      positions[offset]=(x-GRID/2)*cell;
+      positions[offset+1]=height;
+      positions[offset+2]=(z-GRID/2)*cell;
       const nx=data.normals[i*2]/127,nz=data.normals[i*2+1]/127;
-      normals.set([nx,Math.sqrt(Math.max(0,1-nx*nx-nz*nz)),nz],j*3);
-      masks.set([data.moisture[i]/255,data.curvature[i]/255,data.masks[2*i]/255],j*3);
+      normals[offset]=nx;
+      normals[offset+1]=Math.sqrt(Math.max(0,1-nx*nx-nz*nz));
+      normals[offset+2]=nz;
+      masks[offset]=data.moisture[i]/255;
+      masks[offset+1]=data.curvature[i]/255;
+      masks[offset+2]=data.masks[2*i]/255;
       // Shared edges converge to the next coarser surface before the swap.
       if(step<4){
         const stride=step*2;
@@ -182,6 +199,7 @@ export function landscapeMesh(course:Course,data:TerrainData){
         relief[j]=coarse-height;
       }
     }
+    geo.setAttribute('position',new T.BufferAttribute(positions,3));
     geo.setAttribute('normal',new T.BufferAttribute(normals,3));
     geo.setAttribute('relief',new T.BufferAttribute(relief,1));
     geo.setAttribute('masks',new T.BufferAttribute(masks,3));
