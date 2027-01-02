@@ -116,7 +116,7 @@ function connectionModal(join=false){
     e.preventDefault();if(busy)return;
     const form=e.currentTarget as HTMLFormElement,data=new FormData(form);pilotName=String(data.get('name')).trim()||'Maverick';save('name',pilotName);
     const btn=form.querySelector<HTMLButtonElement>('button[type=submit]')!;busy=true;btn.disabled=true;btn.textContent='CONNECTING…';
-    try{if(join)await network.join(pilotName,selectedJet,String(data.get('code')).toUpperCase());else await network.create(pilotName,selectedJet,{...settings,bots:0});settings={...network.room!.settings};settings.time=timeOfDay(settings.time);await world.loadCourse(courseById(settings.map));world.setLighting(settings);closeModal();navigate('room');}
+    try{if(join)await network.join(pilotName,selectedJet,String(data.get('code')).toUpperCase());else await network.create(pilotName,selectedJet,{...settings,bots:0});settings={...network.room!.settings};settings.time=timeOfDay(settings.time);await world.loadCourse(courseById(settings.map),true);world.setLighting(settings);closeModal();navigate('room');}
     catch(err){document.querySelector('#form-error')!.textContent=(err as Error).message;}finally{busy=false;btn.disabled=false;btn.innerHTML=`${join?'JOIN ROOM':'CREATE ROOM'} ${icon('arrow')}`;}
   };
 }

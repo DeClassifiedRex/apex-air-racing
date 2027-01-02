@@ -141,8 +141,10 @@ export class FlightWorld {
     this.resize();
   }
   resize(){this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();this.renderer.setSize(innerWidth,innerHeight);this.composer.setPixelRatio(this.renderer.getPixelRatio());this.composer.setSize(innerWidth,innerHeight);}
-  async loadCourse(course:Course) {
+  async loadCourse(course:Course,reuseMenu=false) {
     const version=++this.loadVersion;
+    // Supersede pending map changes even on reuse. A race leaves wake and cloud trails.
+    if(reuseMenu&&this.mode!=='race'&&!this.settings&&this.terrain&&this.course.id===course.id&&this.shadowKey===course.id)return;
     const terrain=await loadTerrain(course);
     if(version!==this.loadVersion)return;
     this.routePreview=routeInfo(course);
